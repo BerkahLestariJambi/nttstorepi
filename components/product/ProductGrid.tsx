@@ -210,7 +210,7 @@ export default function ProductGrid() {
     const fileName = cleanUrl.split('/').filter(Boolean).pop();
     if (!fileName) return '';
 
-    return `${DOMAIN_BASE_URL}/public/products/${fileName}`;
+    return `${DOMAIN_BASE_URL}/public/products/products/${fileName}`;
   };
 
   const getReviewMediaUrl = (url?: string | null) => {
