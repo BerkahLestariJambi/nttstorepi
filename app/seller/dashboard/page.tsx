@@ -160,7 +160,7 @@ export default function SellerDashboard() {
     }
     const fileName = clean.split('/').filter(Boolean).pop();
     if (!fileName) return '';
-    return `${DOMAIN_BASE_URL}/public/storage/products/${fileName}`;
+    return `${DOMAIN_BASE_URL}/public/products/${fileName}`;
   };
 
   const formatPiPrice = (rawVal?: string | number | null): string => {
