@@ -18,7 +18,8 @@ import {
   Tag,
   Clock,
   Layers,
-  Upload,Radio,
+  Upload,
+  Radio,
 } from 'lucide-react';
 import { productService } from '@/services/productService';
 import Swal from 'sweetalert2';
@@ -58,6 +59,65 @@ const toDateTimeLocal = (dateStr?: string | null): string => {
   )}:${pad(date.getMinutes())}`;
 };
 
+// Kompres foto otomatis di browser (maks 1280px, JPEG 82%) agar tidak ditolak limit PHP cPanel
+async function compressImageFile(file: File, maxDimension = 1280, quality = 0.82): Promise<File> {
+  if (!file.type.startsWith('image/') || file.size <= 350 * 1024) {
+    return file;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+
+      if (width > maxDimension || height > maxDimension) {
+        if (width > height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0, width, height);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const cleanName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+          resolve(new File([blob], cleanName, { type: 'image/jpeg', lastModified: Date.now() }));
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+
+    img.src = objectUrl;
+  });
+}
+
 export default function SellerDashboard() {
   const [products, setProducts] = useState<SellerProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -67,6 +127,7 @@ export default function SellerDashboard() {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<SellerProduct | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [compressing, setCompressing] = useState<boolean>(false);
 
   // State Multi-Gambar (foto lama yang dipertahankan + foto baru yang diunggah)
   const [existingImages, setExistingImages] = useState<string[]>([]);
@@ -99,7 +160,7 @@ export default function SellerDashboard() {
     }
     const fileName = clean.split('/').filter(Boolean).pop();
     if (!fileName) return '';
-    return `${DOMAIN_BASE_URL}/public/products/${fileName}`;
+    return `${DOMAIN_BASE_URL}/public/storage/products/${fileName}`;
   };
 
   const formatPiPrice = (rawVal?: string | number | null): string => {
@@ -201,8 +262,8 @@ export default function SellerDashboard() {
     }));
   };
 
-  // Handler Pilih Multi-Foto (Maksimal total 8 foto)
-  const handleSelectMultiImages = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handler Pilih & Kompres Multi-Foto (Maksimal total 8 foto)
+  const handleSelectMultiImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(e.target.files || []);
     if (selected.length === 0) return;
 
@@ -213,25 +274,32 @@ export default function SellerDashboard() {
       return;
     }
 
-    const added: NewImageItem[] = [];
-    for (const file of selected) {
-      if (file.size > 10 * 1024 * 1024) {
-        Swal.fire(
-          'Ukuran Terlalu Besar',
-          `File "${file.name}" melebihi batas 10MB.`,
-          'warning'
-        );
-        e.target.value = '';
-        return;
+    setCompressing(true);
+    try {
+      const added: NewImageItem[] = [];
+      for (const rawFile of selected) {
+        if (rawFile.size > 15 * 1024 * 1024) {
+          Swal.fire(
+            'Ukuran Terlalu Besar',
+            `File "${rawFile.name}" melebihi batas 15MB.`,
+            'warning'
+          );
+          continue;
+        }
+        const optimizedFile = await compressImageFile(rawFile);
+        added.push({
+          file: optimizedFile,
+          preview: URL.createObjectURL(optimizedFile),
+        });
       }
-      added.push({
-        file,
-        preview: URL.createObjectURL(file),
-      });
-    }
 
-    setNewImages((prev) => [...prev, ...added]);
-    e.target.value = '';
+      if (added.length > 0) {
+        setNewImages((prev) => [...prev, ...added]);
+      }
+    } finally {
+      setCompressing(false);
+      e.target.value = '';
+    }
   };
 
   const handleRemoveExistingImage = (index: number) => {
@@ -361,9 +429,14 @@ export default function SellerDashboard() {
         });
       }
 
-      newImages.forEach((item) => {
-        data.append('images[]', item.file);
-      });
+      if (newImages.length > 0) {
+        if (!editingProduct || existingImages.length === 0) {
+          data.append('image', newImages[0].file, newImages[0].file.name);
+        }
+        newImages.forEach((item) => {
+          data.append('images[]', item.file, item.file.name);
+        });
+      }
 
       if (editingProduct) {
         data.append('_method', 'PUT');
@@ -381,11 +454,11 @@ export default function SellerDashboard() {
       loadSellerProducts();
     } catch (err: any) {
       console.error('Error save product:', err);
-      Swal.fire(
-        'Gagal',
-        err?.response?.data?.message || err.message || 'Terjadi kesalahan saat menyimpan produk.',
-        'error'
-      );
+      const rawMsg = err?.response?.data?.message || err?.message || '';
+      const friendlyMsg = rawMsg.toLowerCase().includes('failed to fetch')
+        ? 'Koneksi ke server terputus saat mengunggah foto (Failed to fetch). Coba unggah 1-2 foto terlebih dahulu dan pastikan koneksi internet stabil.'
+        : rawMsg || 'Terjadi kesalahan saat menyimpan produk.';
+      Swal.fire('Gagal', friendlyMsg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -425,20 +498,22 @@ export default function SellerDashboard() {
               Kelola katalog produk, promo flash sale, stok barang, dan pendapatan Pi Network Anda.
             </p>
           </div>
-          <button
-            onClick={openAddModal}
-            className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-3 rounded-2xl shadow-sm transition active:scale-95 text-sm"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Tambah Produk</span>
-          </button>
-          <Link
-  href="/seller/live"
-  className="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-bold px-5 py-3 rounded-2xl shadow-sm transition text-sm"
->
-  <Radio className="w-5 h-5" />
-  <span>Mulai Live</span>
-</Link>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={openAddModal}
+              className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-3 rounded-2xl shadow-sm transition active:scale-95 text-sm"
+            >
+              <Plus className="w-5 h-5" />
+              <span>Tambah Produk</span>
+            </button>
+            <Link
+              href="/seller/live"
+              className="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-bold px-5 py-3 rounded-2xl shadow-sm transition text-sm"
+            >
+              <Radio className="w-5 h-5" />
+              <span>Mulai Live</span>
+            </Link>
+          </div>
         </div>
 
         {/* Card Statistik */}
@@ -817,7 +892,7 @@ export default function SellerDashboard() {
                     Foto Produk (Maks. 8 Foto)
                   </label>
                   <span className="text-[11px] font-semibold text-amber-700">
-                    {totalGalleryCount}/8 foto
+                    {compressing ? 'Mengoptimalkan foto...' : `${totalGalleryCount}/8 foto`}
                   </span>
                 </div>
 
@@ -926,7 +1001,7 @@ export default function SellerDashboard() {
                       Pilih beberapa foto produk (PNG, JPG, WEBP)
                     </span>
                     <span className="text-[10px] text-gray-400 mt-0.5">
-                      Maksimal 8 foto (@10MB per foto)
+                      Maksimal 8 foto (ukuran otomatis dioptimalkan)
                     </span>
                     <input
                       type="file"
@@ -949,7 +1024,7 @@ export default function SellerDashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || compressing}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                 >
                   {submitting ? (
