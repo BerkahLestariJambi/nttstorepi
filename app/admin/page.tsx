@@ -67,6 +67,8 @@ interface AdminProduct {
   sisa_stock?: number;
   sold?: number;
   image_url?: string;
+  image?: string;
+  images?: string[] | string;
   seller?: {
     id: number;
     store_name: string;
@@ -96,6 +98,13 @@ interface FinanceHistoryItem {
   total_amount: number;
   shipping_fee: number;
 }
+
+const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
+
+const isVideoPath = (url: string): boolean => {
+  const clean = url.split('?')[0].toLowerCase();
+  return VIDEO_EXTENSIONS.some((ext) => clean.endsWith(ext));
+};
 
 export default function AdminDashboardPage() {
   const { t } = useLanguage();
@@ -134,6 +143,47 @@ export default function AdminDashboardPage() {
   // Loading aksi per baris
   const [updatingRoleId, setUpdatingRoleId] = useState<number | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+
+  const API_BASE_URL =
+    process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
+  const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
+
+  // Helper normalisasi URL gambar produk ke /public/storage/products/{nama_file}
+  const resolveProductImageUrl = (product: AdminProduct): string => {
+    const candidates: string[] = [];
+
+    if (product.image_url) candidates.push(String(product.image_url));
+    if (product.image) candidates.push(String(product.image));
+
+    if (Array.isArray(product.images)) {
+      candidates.push(...product.images.map(String));
+    } else if (typeof product.images === 'string' && product.images.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(product.images);
+        if (Array.isArray(parsed)) candidates.push(...parsed.map(String));
+      } catch {
+        // Abaikan jika bukan JSON array valid
+      }
+    }
+
+    const chosenRaw =
+      candidates.find((c) => c && c.trim() !== '' && !isVideoPath(c)) ||
+      candidates.find((c) => c && c.trim() !== '');
+
+    if (!chosenRaw) return '';
+
+    const clean = chosenRaw.trim().replace(/\\/g, '/');
+    if (
+      (clean.startsWith('http://') || clean.startsWith('https://')) &&
+      !clean.includes('nttstorepi.mejatika.com')
+    ) {
+      return clean;
+    }
+
+    const fileName = clean.split('/').filter(Boolean).pop();
+    if (!fileName) return '';
+    return `${DOMAIN_BASE_URL}/public/storage/products/${fileName}`;
+  };
 
   const getUserRoles = (u: AdminUser): UserRole[] => {
     if (Array.isArray(u.roles) && u.roles.length > 0) return u.roles;
@@ -1040,15 +1090,26 @@ export default function AdminDashboardPage() {
                             p.sisa_stock !== undefined && p.sisa_stock !== null
                               ? p.sisa_stock
                               : Math.max(0, Number(p.stock || 0) - Number(p.sold || 0));
+                          const thumbUrl = resolveProductImageUrl(p);
 
                           return (
                             <tr key={p.id} className="hover:bg-gray-50/50 transition">
                               <td className="p-4 pl-6 flex items-center gap-3">
-                                <div className="w-11 h-11 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0 flex items-center justify-center">
-                                  {p.image_url ? (
+                                <div className="w-11 h-11 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0 border border-gray-100 flex items-center justify-center">
+                                  {thumbUrl ? (
                                     <img
-                                      src={p.image_url}
+                                      src={thumbUrl}
                                       alt={p.name}
+                                      onError={(e) => {
+                                        const target = e.currentTarget;
+                                        if (!target.dataset.fallbackTried) {
+                                          target.dataset.fallbackTried = '1';
+                                          const fileName = target.src.split('/').pop();
+                                          if (fileName) {
+                                            target.src = `${DOMAIN_BASE_URL}/public/products/${fileName}`;
+                                          }
+                                        }
+                                      }}
                                       className="w-full h-full object-cover"
                                     />
                                   ) : (
