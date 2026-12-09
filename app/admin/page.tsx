@@ -148,7 +148,7 @@ export default function AdminDashboardPage() {
     process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
   const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
-  // Helper normalisasi URL gambar produk ke /public/storage/products/{nama_file}
+  // Helper normalisasi URL gambar produk ke /public/products/{nama_file}
   const resolveProductImageUrl = (product: AdminProduct): string => {
     const candidates: string[] = [];
 
@@ -182,7 +182,7 @@ export default function AdminDashboardPage() {
 
     const fileName = clean.split('/').filter(Boolean).pop();
     if (!fileName) return '';
-    return `${DOMAIN_BASE_URL}/public/storage/products/${fileName}`;
+    return `${DOMAIN_BASE_URL}/public/products/${fileName}`;
   };
 
   const getUserRoles = (u: AdminUser): UserRole[] => {
