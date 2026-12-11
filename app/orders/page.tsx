@@ -868,4 +868,3 @@ export default function BuyerOrdersPage() {
     </div>
   );
 }
-```[cite: 5]
