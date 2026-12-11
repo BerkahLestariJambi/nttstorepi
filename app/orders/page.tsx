@@ -186,16 +186,16 @@ export default function BuyerOrdersPage() {
   const handleCancelAndRefund = async (order: Order) => {
     const isPaid = order.status === 'paid';
     const confirmResult = await Swal.fire({
-      title: isPaid ? 'Batalkan & Kembalikan Saldo Pi?' : 'Batalkan Pesanan?',
+      title: isPaid ? t('cancelRefundConfirmTitle') : t('cancelOrderConfirmTitle'),
       text: isPaid
-        ? `Pesanan #${order.order_number || order.id} belum dikirim oleh penjual. Dana sebesar π ${order.total_amount_pi} akan langsung dikembalikan ke dompet Pi Anda.`
-        : `Apakah Anda yakin ingin membatalkan pesanan #${order.order_number || order.id} yang belum dibayar?`,
+        ? `${t('cancelRefundConfirmText')} (#${order.order_number || order.id} — π ${order.total_amount_pi})`
+        : `${t('cancelUnpaidConfirmText')} (#${order.order_number || order.id})`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#dc2626',
       cancelButtonColor: '#6b7280',
-      confirmButtonText: isPaid ? 'Ya, Batalkan & Refund Pi' : 'Ya, Batalkan',
-      cancelButtonText: 'Kembali',
+      confirmButtonText: isPaid ? t('yesCancelRefundBtn') : t('yesCancelOrderBtn'),
+      cancelButtonText: t('keepOrderBtn'),
     });
 
     if (!confirmResult.isConfirmed) return;
@@ -219,16 +219,14 @@ export default function BuyerOrdersPage() {
 
       const json = await res.json();
       if (!res.ok || json.success === false) {
-        throw new Error(json.message || 'Gagal membatalkan pesanan.');
+        throw new Error(json.message || t('cancelOrderFailedText'));
       }
 
       await Swal.fire({
-        title: 'Pesanan Dibatalkan!',
+        title: t('orderCancelledSuccessTitle'),
         text:
           json.message ||
-          (isPaid
-            ? 'Pesanan dibatalkan dan dana telah dikembalikan ke dompet Pi Anda.'
-            : 'Pesanan berhasil dibatalkan.'),
+          (isPaid ? t('orderCancelledRefundSuccessText') : t('orderCancelledSuccessTitle')),
         icon: 'success',
         confirmButtonColor: '#059669',
       });
@@ -236,8 +234,8 @@ export default function BuyerOrdersPage() {
       loadOrders();
     } catch (err: any) {
       Swal.fire(
-        'Gagal Membatalkan',
-        err?.message || 'Terjadi kesalahan saat membatalkan pesanan.',
+        t('cancelOrderFailedTitle'),
+        err?.message || t('cancelOrderFailedText'),
         'error'
       );
     } finally {
@@ -248,14 +246,14 @@ export default function BuyerOrdersPage() {
   // Konfirmasi Pesanan Diterima -> Memicu Pencairan Otomatis A2U ke Penjual
   const handleConfirmDelivered = async (order: Order) => {
     const confirmResult = await Swal.fire({
-      title: 'Konfirmasi Pesanan Diterima?',
-      text: `Pastikan paket #${order.order_number || order.id} sudah Anda terima dengan baik. Dana transaksi akan otomatis diteruskan ke dompet Pi penjual.`,
+      title: t('confirmReceivedTitle'),
+      text: `${t('confirmReceivedText')} (#${order.order_number || order.id})`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#059669',
       cancelButtonColor: '#6b7280',
-      confirmButtonText: 'Ya, Pesanan Diterima',
-      cancelButtonText: 'Batal',
+      confirmButtonText: t('yesOrderReceivedBtn'),
+      cancelButtonText: t('cancel'),
     });
 
     if (!confirmResult.isConfirmed) return;
@@ -279,27 +277,27 @@ export default function BuyerOrdersPage() {
 
       const json = await res.json();
       if (!res.ok || json.success === false) {
-        throw new Error(json.message || 'Gagal mengonfirmasi pesanan diterima.');
+        throw new Error(json.message || t('confirmReceivedFailedText'));
       }
 
       if (json.payout && json.payout.status === 'completed') {
         await Swal.fire({
-          title: 'Pesanan Selesai!',
-          text: `Terima kasih! Dana sebesar π ${json.payout.net_amount} telah otomatis dikirim ke dompet Pi penjual.`,
+          title: t('orderCompletedSuccessTitle'),
+          text: `${t('orderCompletedPayoutSuccessText')} (π ${json.payout.net_amount})`,
           icon: 'success',
           confirmButtonColor: '#059669',
         });
       } else if (json.payout_warning) {
         await Swal.fire({
-          title: 'Pesanan Selesai!',
-          text: `Pesanan berhasil dikonfirmasi selesai. Pencairan dana ke penjual sedang diproses oleh sistem (${json.payout_warning}).`,
+          title: t('orderCompletedSuccessTitle'),
+          text: `${t('orderCompletedPayoutWarningText')} (${json.payout_warning})`,
           icon: 'success',
           confirmButtonColor: '#059669',
         });
       } else {
         await Swal.fire({
-          title: 'Pesanan Selesai!',
-          text: 'Pesanan berhasil dikonfirmasi diterima. Anda sekarang dapat memberikan ulasan produk.',
+          title: t('orderCompletedSuccessTitle'),
+          text: t('orderCompletedReviewHint'),
           icon: 'success',
           confirmButtonColor: '#059669',
         });
@@ -308,8 +306,8 @@ export default function BuyerOrdersPage() {
       loadOrders();
     } catch (err: any) {
       Swal.fire(
-        'Gagal',
-        err?.message || 'Terjadi kesalahan saat mengonfirmasi pesanan.',
+        t('failedTitle'),
+        err?.message || t('confirmReceivedFailedText'),
         'error'
       );
     } finally {
@@ -347,14 +345,14 @@ export default function BuyerOrdersPage() {
 
       const json = await res.json();
       if (!res.ok || json.success === false) {
-        throw new Error(json.message || 'Gagal mengirim balasan.');
+        throw new Error(json.message || t('replyFailedText'));
       }
 
       setReplyText('');
       setReplyBox(null);
       loadOrders();
     } catch (err: any) {
-      Swal.fire('Gagal', err?.message || 'Tidak dapat mengirim balasan.', 'error');
+      Swal.fire(t('failedTitle'), err?.message || t('replyFailedText'), 'error');
     } finally {
       setSubmittingReply(false);
     }
@@ -368,7 +366,7 @@ export default function BuyerOrdersPage() {
     depth = 1
   ) => {
     return nodes.map((node) => {
-      const authorName = node.user?.name || node.user?.username || 'Pengguna';
+      const authorName = node.user?.name || node.user?.username || t('colUser');
       const isSeller = Boolean(node.is_seller);
 
       return (
@@ -391,15 +389,18 @@ export default function BuyerOrdersPage() {
                 <span className="font-bold text-gray-900">{authorName}</span>
                 {isSeller && (
                   <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-purple-800 bg-purple-100 px-1.5 py-0.5 rounded-full">
-                    <Store className="w-2.5 h-2.5" /> Seller's 
+                    <Store className="w-2.5 h-2.5" /> {t('sellerBadgeLabel')}
                   </span>
                 )}
               </div>
               <span className="text-[10px] text-gray-400">
-                {new Date(node.created_at).toLocaleDateString('id-ID', {
-                  day: 'numeric',
-                  month: 'short',
-                })}
+                {new Date(node.created_at).toLocaleDateString(
+                  DATE_LOCALES[language] || 'en-US',
+                  {
+                    day: 'numeric',
+                    month: 'short',
+                  }
+                )}
               </span>
             </div>
 
@@ -419,7 +420,7 @@ export default function BuyerOrdersPage() {
                 }}
                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 hover:text-purple-900 pt-0.5 cursor-pointer"
               >
-                <Reply className="w-3 h-3" /> Replay
+                <Reply className="w-3 h-3" /> {t('replyBtn')}
               </button>
             )}
           </div>
@@ -431,7 +432,7 @@ export default function BuyerOrdersPage() {
                 autoFocus
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                placeholder={`Balas ${replyBox.targetName}...`}
+                placeholder={`${t('replyToTargetPlaceholder')} ${replyBox.targetName}...`}
                 className="flex-1 px-2.5 py-1.5 bg-white border border-purple-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
               <button
@@ -607,7 +608,7 @@ export default function BuyerOrdersPage() {
                             {itemImgUrl ? (
                               <img
                                 src={itemImgUrl}
-                                alt={item.product?.name || 'Produk'}
+                                alt={item.product?.name || t('productFallbackLabel')}
                                 className="w-11 h-11 rounded-xl object-cover border border-gray-100 shrink-0"
                               />
                             ) : (
@@ -633,7 +634,7 @@ export default function BuyerOrdersPage() {
                             <div className="self-end sm:self-center">
                               {alreadyReviewed ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-100">
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Already Reviewed
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> {t('alreadyReviewedBadge')}
                                 </span>
                               ) : (
                                 <button
@@ -651,7 +652,7 @@ export default function BuyerOrdersPage() {
                                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                                 >
                                   <Star className="w-3.5 h-3.5 fill-white" />
-                                  <span>Leave a review + Phooto/Video</span>
+                                  <span>{t('writeReviewMediaBtn')}</span>
                                 </button>
                               )}
                             </div>
@@ -664,7 +665,7 @@ export default function BuyerOrdersPage() {
                             <div className="flex items-center justify-between">
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-800">
                                 <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
-                                Your review ({reviewObj.rating} ★)
+                                {t('yourReviewLabel')} ({reviewObj.rating} ★)
                               </span>
                               <button
                                 type="button"
@@ -672,14 +673,14 @@ export default function BuyerOrdersPage() {
                                   setReplyBox({
                                     reviewId: reviewObj.id,
                                     parentId: null,
-                                    targetName: 'Diskusi Ulasan',
+                                    targetName: t('yourReviewLabel'),
                                     buyerUserId,
                                   });
                                   setReplyText('');
                                 }}
                                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
                               >
-                                <Reply className="w-3 h-3" /> Add Review
+                                <Reply className="w-3 h-3" /> {t('addReplyBtn')}
                               </button>
                             </div>
 
@@ -698,7 +699,7 @@ export default function BuyerOrdersPage() {
                                   autoFocus
                                   value={replyText}
                                   onChange={(e) => setReplyText(e.target.value)}
-                                  placeholder="Tulis balasan lanjutan ke penjual..."
+                                  placeholder={t('writeFollowUpReplyPlaceholder')}
                                   className="flex-1 px-2.5 py-1.5 bg-white border border-purple-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                                 />
                                 <button
@@ -745,7 +746,7 @@ export default function BuyerOrdersPage() {
                   </p>
                   {order.tracking_number && (
                     <p>
-                      <strong className="text-gray-800">No. Resi:</strong>{' '}
+                      <strong className="text-gray-800">{t('trackingNumberLabel')}:</strong>{' '}
                       <span className="font-mono font-semibold text-gray-900">
                         {order.tracking_number}
                       </span>
@@ -759,9 +760,7 @@ export default function BuyerOrdersPage() {
                   order.status !== 'cancelled' && (
                     <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-2xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-700">
                       <Timer className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
-                      <span>
-                        The order is being processed/shipped. The system will automatically complete the order and release the funds to the seller within <strong>3 days (72 hours)</strong> if receipt has not yet been confirmed.
-                      </span>
+                      <span>{t('autoComplete3DaysNotice')}</span>
                     </div>
                   )}
 
@@ -790,15 +789,15 @@ export default function BuyerOrdersPage() {
                         {cancellingOrderId === order.id ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Processing Refund...</span>
+                            <span>{t('processingRefundBtn')}</span>
                           </>
                         ) : (
                           <>
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>
                               {order.status === 'paid'
-                                ? 'Cancel & Refund Pi'
-                                : 'Cancel Orders'}
+                                ? t('cancelAndRefundPiBtn')
+                                : t('cancelUnpaidOrderBtn')}
                             </span>
                           </>
                         )}
@@ -818,12 +817,12 @@ export default function BuyerOrdersPage() {
                         {confirmingOrderId === order.id ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Processing the disbursement...</span>
+                            <span>{t('processingPayoutBtn')}</span>
                           </>
                         ) : (
                           <>
                             <PackageCheck className="w-4 h-4" />
-                            <span>Order received</span>
+                            <span>{t('confirmOrderReceivedBtn')}</span>
                           </>
                         )}
                       </button>
@@ -831,13 +830,13 @@ export default function BuyerOrdersPage() {
 
                     {order.status === 'completed' && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-2xl border border-emerald-100">
-                        <PackageCheck className="w-4 h-4" /> Order Received & Completed
+                        <PackageCheck className="w-4 h-4" /> {t('orderCompletedBadge')}
                       </span>
                     )}
 
                     {order.status === 'cancelled' && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600 bg-red-50 px-3.5 py-2 rounded-2xl border border-red-100">
-                        <X className="w-4 h-4" /> Cancelled & Refunded
+                        <X className="w-4 h-4" /> {t('orderCancelledRefundedBadge')}
                       </span>
                     )}
                   </div>
@@ -869,3 +868,4 @@ export default function BuyerOrdersPage() {
     </div>
   );
 }
+```[cite: 5]
