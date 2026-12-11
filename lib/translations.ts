@@ -843,7 +843,7 @@ max5FilesTitle: 'Maksimal 5 File',
     totalSalesPi: 'Total Penjualan (Pi)',
     activeProductsCount: 'Produk Aktif',
     incomingOrdersCount: 'Pesanan Masuk',
-    remainingStockLabel: 'Sisa Stok',
+   
     productCategoryField: 'Kategori Produk',
     selectCategoryPlaceholder: 'Pilih Kategori',
     productDescriptionField: 'Deskripsi Produk',
