@@ -24,12 +24,16 @@ import {
   Pencil,
   Check,
   X,
+  Wallet,
+  ExternalLink,
+  RotateCcw,
+  Wrench,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { apiClient } from '@/lib/apiClient';
 import { useLanguage } from '@/context/LanguageContext';
 
-type AdminTab = 'overview' | 'users' | 'categories' | 'products' | 'orders' | 'finance';
+type AdminTab = 'overview' | 'users' | 'categories' | 'products' | 'orders' | 'finance' | 'payouts';
 type UserRole = 'customer' | 'seller' | 'admin';
 
 interface AdminUser {
@@ -99,6 +103,29 @@ interface FinanceHistoryItem {
   shipping_fee: number;
 }
 
+interface AdminA2uPayout {
+  id: number;
+  seller_id: number;
+  order_reference: string;
+  network: 'mainnet' | 'testnet';
+  recipient_pi_uid: string;
+  recipient_wallet_address: string | null;
+  gross_amount: string;
+  fee_amount: string;
+  net_amount: string;
+  pi_payment_id: string | null;
+  txid: string | null;
+  status: 'pending' | 'created' | 'submitted' | 'completed' | 'cancelled' | 'failed';
+  memo: string | null;
+  error_message: string | null;
+  created_at: string;
+  seller?: {
+    id: number;
+    name: string;
+    username?: string | null;
+  };
+}
+
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
 
 const isVideoPath = (url: string): boolean => {
@@ -124,6 +151,7 @@ export default function AdminDashboardPage() {
     total_shipping: 0,
     total_revenue: 0,
   });
+  const [payouts, setPayouts] = useState<AdminA2uPayout[]>([]);
 
   // Form State Tambah / Edit Kategori
   const [categoryName, setCategoryName] = useState('');
@@ -139,10 +167,13 @@ export default function AdminDashboardPage() {
   const [productSearch, setProductSearch] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
   const [financeSellerSearch, setFinanceSellerSearch] = useState('');
+  const [payoutSearch, setPayoutSearch] = useState('');
 
   // Loading aksi per baris
   const [updatingRoleId, setUpdatingRoleId] = useState<number | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [retryingPayoutId, setRetryingPayoutId] = useState<number | null>(null);
+  const [cleaningStuck, setCleaningStuck] = useState<boolean>(false);
 
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
@@ -208,13 +239,14 @@ export default function AdminDashboardPage() {
     setLoading(true);
     setFetchError(null);
     try {
-      const [usersJson, categoriesJson, productsJson, ordersJson, financeJson]: any[] =
+      const [usersJson, categoriesJson, productsJson, ordersJson, financeJson, payoutsJson]: any[] =
         await Promise.all([
           apiClient('/admin/users'),
           apiClient('/admin/categories').catch(() => ({ success: false, data: [] })),
           apiClient('/admin/products'),
           apiClient('/admin/orders'),
           apiClient('/admin/finance'),
+          apiClient('/pi/a2u/history').catch(() => ({ success: false, data: [] })),
         ]);
 
       if (usersJson?.success) setUsers(usersJson.data || []);
@@ -239,6 +271,9 @@ export default function AdminDashboardPage() {
           }
         );
       }
+
+      const payoutList = payoutsJson?.data?.data || payoutsJson?.data || [];
+      setPayouts(Array.isArray(payoutList) ? payoutList : []);
     } catch (error: any) {
       console.error('Admin Dashboard fetch error:', error);
       setFetchError(error?.message || t('serverLoadErrorTitle'));
@@ -250,6 +285,70 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     fetchAllAdminData();
   }, []);
+
+  // --- HANDLER RETRY DISBURSE & CLEANUP STUCK A2U ---
+  const handleRetryDisburse = async (item: AdminA2uPayout) => {
+    const confirm = await Swal.fire({
+      title: 'Cairkan Ulang Dana A2U?',
+      text: `Kirim ulang dana bersih π ${parseFloat(item.net_amount).toFixed(4)} untuk order #${item.order_reference}?`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#059669',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: 'Ya, Cairkan Sekarang',
+      cancelButtonText: 'Batal',
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    setRetryingPayoutId(item.id);
+    try {
+      const json: any = await apiClient('/pi/a2u/disburse', {
+        method: 'POST',
+        body: JSON.stringify({
+          seller_id: item.seller_id,
+          order_reference: item.order_reference,
+          gross_amount: parseFloat(item.gross_amount),
+        }),
+      });
+
+      if (json && json.success === false) {
+        throw new Error(json.message || 'Gagal mencairkan dana A2U.');
+      }
+
+      Swal.fire('Berhasil!', json?.message || 'Dana berhasil dicairkan ke dompet penjual.', 'success');
+      fetchAllAdminData();
+    } catch (err: any) {
+      Swal.fire('Gagal', err?.message || 'Gagal memproses pencairan ulang.', 'error');
+    } finally {
+      setRetryingPayoutId(null);
+    }
+  };
+
+  const handleCleanupStuckPayouts = async () => {
+    setCleaningStuck(true);
+    try {
+      const json: any = await apiClient('/pi/a2u/cleanup-stuck', {
+        method: 'POST',
+      });
+
+      if (json && json.success === false) {
+        throw new Error(json.message || 'Gagal membersihkan antrean Pi.');
+      }
+
+      const logsText =
+        Array.isArray(json?.logs) && json.logs.length > 0
+          ? json.logs.join('\n')
+          : 'Tidak ada transaksi menggantung di server Pi.';
+
+      await Swal.fire('Pengecekan Selesai', logsText, 'info');
+      fetchAllAdminData();
+    } catch (err: any) {
+      Swal.fire('Gagal', err?.message || 'Gagal membersihkan transaksi stuck.', 'error');
+    } finally {
+      setCleaningStuck(false);
+    }
+  };
 
   // --- HANDLER TAMBAH / EDIT KATEGORI ---
   const resetCategoryForm = () => {
@@ -498,9 +597,26 @@ export default function AdminDashboardPage() {
     f.seller_name?.toLowerCase().includes(financeSellerSearch.toLowerCase())
   );
 
+  const filteredPayouts = payouts.filter((p) => {
+    const q = payoutSearch.toLowerCase();
+    return (
+      p.order_reference?.toLowerCase().includes(q) ||
+      p.seller?.name?.toLowerCase().includes(q) ||
+      p.seller?.username?.toLowerCase().includes(q) ||
+      p.status?.toLowerCase().includes(q)
+    );
+  });
+
   const totalAdmins = users.filter((u) => getUserRoles(u).includes('admin')).length;
   const totalSellers = users.filter((u) => getUserRoles(u).includes('seller')).length;
   const totalCustomers = users.filter((u) => getUserRoles(u).includes('customer')).length;
+
+  const totalDisbursedNet = payouts
+    .filter((p) => p.status === 'completed')
+    .reduce((sum, p) => sum + (parseFloat(p.net_amount) || 0), 0);
+  const totalPlatformFee = payouts
+    .filter((p) => p.status === 'completed')
+    .reduce((sum, p) => sum + (parseFloat(p.fee_amount) || 0), 0);
 
   const getOrderStatusBadge = (status: string) => {
     switch (status) {
@@ -518,6 +634,18 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const getPayoutStatusBadge = (status: AdminA2uPayout['status']) => {
+    const styles: Record<string, string> = {
+      completed: 'bg-emerald-100 text-emerald-700',
+      submitted: 'bg-blue-100 text-blue-700',
+      created: 'bg-amber-100 text-amber-700',
+      pending: 'bg-gray-100 text-gray-700',
+      failed: 'bg-red-100 text-red-700',
+      cancelled: 'bg-rose-100 text-rose-700',
+    };
+    return styles[status] || styles.pending;
+  };
+
   const menuItems: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: t('adminTabOverview'), icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'users', label: t('adminTabUsers'), icon: <Users className="w-4 h-4" />, badge: users.length },
@@ -525,6 +653,7 @@ export default function AdminDashboardPage() {
     { id: 'products', label: t('adminTabProducts'), icon: <Package className="w-4 h-4" />, badge: products.length },
     { id: 'orders', label: t('adminTabOrders'), icon: <ShoppingBag className="w-4 h-4" />, badge: orders.length },
     { id: 'finance', label: t('adminTabFinance'), icon: <Coins className="w-4 h-4" /> },
+    { id: 'payouts', label: 'Pencairan A2U', icon: <Wallet className="w-4 h-4" />, badge: payouts.length },
   ];
 
   return (
@@ -666,15 +795,14 @@ export default function AdminDashboardPage() {
                       π {Number(financeSummary.total_revenue || 0).toFixed(2)}
                     </h3>
                     <p className="text-[11px] text-gray-500 mt-1">
-                      {t('totalProductRevenueCard')}: π{' '}
-                      {Number(financeSummary.total_product || 0).toFixed(2)}
+                      Komisi A2U Cair: π {totalPlatformFee.toFixed(4)}
                     </p>
                   </div>
                 </div>
 
                 {/* Pintasan Cepat */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-col justify-between gap-4">
                     <div>
                       <h3 className="font-bold text-gray-900 text-base">
                         {t('multiRoleShortcutTitle')}
@@ -683,13 +811,13 @@ export default function AdminDashboardPage() {
                     </div>
                     <button
                       onClick={() => setActiveTab('users')}
-                      className="px-4 py-2.5 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition shrink-0 cursor-pointer"
+                      className="px-4 py-2.5 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition w-fit cursor-pointer"
                     >
                       {t('manageUserRolesBtn')}
                     </button>
                   </div>
 
-                  <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-col justify-between gap-4">
                     <div>
                       <h3 className="font-bold text-gray-900 text-base">
                         {t('marketplaceCategoriesShortcutTitle')} ({categories.length})
@@ -700,9 +828,26 @@ export default function AdminDashboardPage() {
                     </div>
                     <button
                       onClick={() => setActiveTab('categories')}
-                      className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl text-xs transition shrink-0 cursor-pointer"
+                      className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl text-xs transition w-fit cursor-pointer"
                     >
                       {t('addCategoryShortcutBtn')}
+                    </button>
+                  </div>
+
+                  <div className="bg-white rounded-3xl border border-emerald-100 shadow-sm p-6 flex flex-col justify-between gap-4">
+                    <div>
+                      <h3 className="font-bold text-gray-900 text-base">
+                        Pencairan Dana Seller A2U ({payouts.length})
+                      </h3>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Total tersalurkan: π {totalDisbursedNet.toFixed(4)}. Kelola pencairan ulang & antrean Pi.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('payouts')}
+                      className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition w-fit cursor-pointer"
+                    >
+                      Kelola Pencairan A2U
                     </button>
                   </div>
                 </div>
@@ -1354,6 +1499,204 @@ export default function AdminDashboardPage() {
                               </td>
                               <td className="p-4 pr-6 text-right font-semibold text-amber-600">
                                 π {Number(item.shipping_fee).toFixed(2)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ========================================================= */}
+            {/* TAB 7: MANAJEMEN PENCAIRAN DANA PI (A2U PAYOUTS)          */}
+            {/* ========================================================= */}
+            {activeTab === 'payouts' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+                    <span className="text-xs font-bold text-gray-400 uppercase">
+                      Total Dana Tersalurkan (Net)
+                    </span>
+                    <h3 className="text-2xl font-black text-emerald-600 mt-1">
+                      π {totalDisbursedNet.toFixed(4)}
+                    </h3>
+                  </div>
+                  <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+                    <span className="text-xs font-bold text-gray-400 uppercase">
+                      Total Komisi Marketplace (5%)
+                    </span>
+                    <h3 className="text-2xl font-black text-purple-700 mt-1">
+                      π {totalPlatformFee.toFixed(4)}
+                    </h3>
+                  </div>
+                  <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+                    <span className="text-xs font-bold text-gray-400 uppercase">
+                      Transaksi Perlu Tindakan
+                    </span>
+                    <h3 className="text-2xl font-black text-amber-600 mt-1">
+                      {payouts.filter((p) => p.status !== 'completed' && p.status !== 'cancelled').length}{' '}
+                      Transaksi
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                  <div className="p-5 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="font-bold text-gray-900 text-lg flex items-center gap-2">
+                        <Wallet className="w-5 h-5 text-emerald-600" /> Kontrol Pencairan Dana Pi (A2U)
+                      </h2>
+                      <p className="text-xs text-gray-500">
+                        Pantau transfer blockchain ke penjual, cairkan ulang transaksi gagal, atau bersihkan antrean Pi.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative w-full sm:w-56">
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <input
+                          type="text"
+                          placeholder="Cari order / seller..."
+                          value={payoutSearch}
+                          onChange={(e) => setPayoutSearch(e.target.value)}
+                          className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-600"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleCleanupStuckPayouts}
+                        disabled={cleaningStuck}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                      >
+                        {cleaningStuck ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Wrench className="w-3.5 h-3.5" />
+                        )}
+                        <span>Bersihkan Transaksi Stuck</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-gray-50/70 text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                          <th className="p-4 pl-6">Order Ref</th>
+                          <th className="p-4">Penjual</th>
+                          <th className="p-4">Jaringan</th>
+                          <th className="p-4">Gross / Fee</th>
+                          <th className="p-4">Net Diterima</th>
+                          <th className="p-4">Status</th>
+                          <th className="p-4">TXID</th>
+                          <th className="p-4 pr-6 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 text-xs">
+                        {filteredPayouts.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="p-10 text-center text-gray-400">
+                              Belum ada data pencairan dana A2U.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredPayouts.map((item) => (
+                            <tr key={item.id} className="hover:bg-gray-50/50 transition">
+                              <td className="p-4 pl-6">
+                                <span className="font-bold text-gray-900 block">
+                                  #{item.order_reference}
+                                </span>
+                                <span className="text-[10px] text-gray-400">
+                                  {new Date(item.created_at).toLocaleString('id-ID')}
+                                </span>
+                              </td>
+
+                              <td className="p-4">
+                                <div className="font-semibold text-gray-800">
+                                  {item.seller?.name || `Seller #${item.seller_id}`}
+                                </div>
+                                {item.seller?.username && (
+                                  <div className="text-[10px] text-gray-400">
+                                    @{item.seller.username}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="p-4">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-purple-50 text-purple-700">
+                                  {item.network}
+                                </span>
+                              </td>
+
+                              <td className="p-4 text-gray-600">
+                                <div>Gross: π {parseFloat(item.gross_amount).toFixed(4)}</div>
+                                <div className="text-[10px] text-gray-400">
+                                  Fee: -π {parseFloat(item.fee_amount).toFixed(4)}
+                                </div>
+                              </td>
+
+                              <td className="p-4 font-extrabold text-emerald-600">
+                                π {parseFloat(item.net_amount).toFixed(4)}
+                              </td>
+
+                              <td className="p-4">
+                                <span
+                                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${getPayoutStatusBadge(
+                                    item.status
+                                  )}`}
+                                >
+                                  {item.status}
+                                </span>
+                                {item.error_message && (
+                                  <p
+                                    className="text-[10px] text-red-600 mt-1 max-w-[160px] truncate"
+                                    title={item.error_message}
+                                  >
+                                    {item.error_message}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="p-4 font-mono text-[11px]">
+                                {item.txid ? (
+                                  <a
+                                    href={`https://blockexplorer.minepi.com/${
+                                      item.network === 'testnet' ? 'testnet/' : ''
+                                    }tx/${item.txid}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-blue-600 hover:underline font-semibold"
+                                  >
+                                    <span>
+                                      {item.txid.slice(0, 8)}...{item.txid.slice(-5)}
+                                    </span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                ) : (
+                                  <span className="text-gray-400">-</span>
+                                )}
+                              </td>
+
+                              <td className="p-4 pr-6 text-right">
+                                {item.status !== 'completed' && (
+                                  <button
+                                    type="button"
+                                    disabled={retryingPayoutId === item.id}
+                                    onClick={() => handleRetryDisburse(item)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                  >
+                                    {retryingPayoutId === item.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>Cairkan Ulang</span>
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           ))
