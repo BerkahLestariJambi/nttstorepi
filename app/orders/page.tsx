@@ -182,6 +182,15 @@ export default function BuyerOrdersPage() {
     return info;
   };
 
+  // Pastikan scope 'wallet_address' telah disetujui akun Pi pembeli untuk transaksi A2U Refund
+  const ensurePiWalletScope = async () => {
+    if (typeof window === 'undefined') return;
+    const piSdk = (window as any).Pi;
+    if (!piSdk || typeof piSdk.authenticate !== 'function') return;
+
+    await piSdk.authenticate(['username', 'payments', 'wallet_address'], () => {});
+  };
+
   // Pembatalan Pesanan oleh Pembeli sebelum dikirim Seller -> Refund Otomatis A2U ke Wallet Pembeli
   const handleCancelAndRefund = async (order: Order) => {
     const isPaid = order.status === 'paid';
@@ -202,6 +211,17 @@ export default function BuyerOrdersPage() {
 
     setCancellingOrderId(order.id);
     try {
+      // Minta izin scope 'wallet_address' di Pi Browser sebelum server Pi membuat transaksi A2U refund
+      if (isPaid) {
+        try {
+          await ensurePiWalletScope();
+        } catch {
+          throw new Error(
+            'Izin akses alamat dompet (wallet_address) di Pi Browser diperlukan agar dana refund dapat dikirim ke wallet Anda.'
+          );
+        }
+      }
+
       const session = getBuyerSession();
       const headers: Record<string, string> = {
         Accept: 'application/json',
