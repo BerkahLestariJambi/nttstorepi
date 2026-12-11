@@ -349,7 +349,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     totalSalesPi: 'Total Sales (Pi)',
     activeProductsCount: 'Active Products',
     incomingOrdersCount: 'Incoming Orders',
-    remainingStockLabel: 'Remaining Stock',
+    
     productCategoryField: 'Product Category',
     selectCategoryPlaceholder: 'Select Category',
     productDescriptionField: 'Product Description',
