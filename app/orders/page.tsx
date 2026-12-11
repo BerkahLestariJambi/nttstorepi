@@ -391,7 +391,7 @@ export default function BuyerOrdersPage() {
                 <span className="font-bold text-gray-900">{authorName}</span>
                 {isSeller && (
                   <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-purple-800 bg-purple-100 px-1.5 py-0.5 rounded-full">
-                    <Store className="w-2.5 h-2.5" /> Penjual
+                    <Store className="w-2.5 h-2.5" /> Seller's 
                   </span>
                 )}
               </div>
@@ -419,7 +419,7 @@ export default function BuyerOrdersPage() {
                 }}
                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 hover:text-purple-900 pt-0.5 cursor-pointer"
               >
-                <Reply className="w-3 h-3" /> Balas
+                <Reply className="w-3 h-3" /> Replay
               </button>
             )}
           </div>
@@ -633,7 +633,7 @@ export default function BuyerOrdersPage() {
                             <div className="self-end sm:self-center">
                               {alreadyReviewed ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-100">
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Sudah Diulas
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Already Reviewed
                                 </span>
                               ) : (
                                 <button
@@ -651,7 +651,7 @@ export default function BuyerOrdersPage() {
                                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                                 >
                                   <Star className="w-3.5 h-3.5 fill-white" />
-                                  <span>Beri Ulasan + Foto/Video</span>
+                                  <span>Leave a review + Phooto/Video</span>
                                 </button>
                               )}
                             </div>
@@ -664,7 +664,7 @@ export default function BuyerOrdersPage() {
                             <div className="flex items-center justify-between">
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-800">
                                 <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
-                                Ulasan Anda ({reviewObj.rating} ★)
+                                Your review ({reviewObj.rating} ★)
                               </span>
                               <button
                                 type="button"
@@ -679,7 +679,7 @@ export default function BuyerOrdersPage() {
                                 }}
                                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
                               >
-                                <Reply className="w-3 h-3" /> Tambah Balasan
+                                <Reply className="w-3 h-3" /> Add Review
                               </button>
                             </div>
 
@@ -760,9 +760,7 @@ export default function BuyerOrdersPage() {
                     <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-2xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-700">
                       <Timer className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
                       <span>
-                        Pesanan sedang diproses/dikirim. Sistem akan otomatis menyelesaikan pesanan
-                        dan meneruskan dana ke penjual dalam <strong>3 hari (72 jam)</strong> jika
-                        belum dikonfirmasi diterima.
+                        The order is being processed/shipped. The system will automatically complete the order and release the funds to the seller within <strong>3 days (72 hours)</strong> if receipt has not yet been confirmed.
                       </span>
                     </div>
                   )}
@@ -792,15 +790,15 @@ export default function BuyerOrdersPage() {
                         {cancellingOrderId === order.id ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Memproses Refund...</span>
+                            <span>Processing Refund...</span>
                           </>
                         ) : (
                           <>
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>
                               {order.status === 'paid'
-                                ? 'Batalkan & Refund Pi'
-                                : 'Batalkan Pesanan'}
+                                ? 'Cancel & Refund Pi'
+                                : 'Cancel Orders'}
                             </span>
                           </>
                         )}
@@ -820,12 +818,12 @@ export default function BuyerOrdersPage() {
                         {confirmingOrderId === order.id ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Memproses Pencairan...</span>
+                            <span>Processing the disbursement...</span>
                           </>
                         ) : (
                           <>
                             <PackageCheck className="w-4 h-4" />
-                            <span>Pesanan Diterima</span>
+                            <span>Order received</span>
                           </>
                         )}
                       </button>
@@ -833,13 +831,13 @@ export default function BuyerOrdersPage() {
 
                     {order.status === 'completed' && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-2xl border border-emerald-100">
-                        <PackageCheck className="w-4 h-4" /> Pesanan Diterima & Selesai
+                        <PackageCheck className="w-4 h-4" /> Order Received & Completed
                       </span>
                     )}
 
                     {order.status === 'cancelled' && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600 bg-red-50 px-3.5 py-2 rounded-2xl border border-red-100">
-                        <X className="w-4 h-4" /> Dibatalkan & Dana Dikembalikan
+                        <X className="w-4 h-4" /> Cancelled & Refunded
                       </span>
                     )}
                   </div>
