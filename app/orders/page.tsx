@@ -20,6 +20,7 @@ import {
   CornerDownRight,
   X,
   MessageSquare,
+  PackageCheck,
 } from 'lucide-react';
 
 interface ReplyNode {
@@ -67,6 +68,8 @@ interface Order {
   order_number: string;
   total_amount_pi: string;
   status: 'pending' | 'processing' | 'paid' | 'completed' | 'cancelled';
+  status_delivered_order?: string;
+  tracking_number?: string;
   recipient_name: string;
   phone_number: string;
   shipping_address: string;
@@ -87,6 +90,9 @@ export default function BuyerOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // State loading tombol "Pesanan Diterima" per Order ID
+  const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
 
   // State untuk Modal Review Produk + Upload Foto/Video
   const [reviewTarget, setReviewTarget] = useState<{
@@ -143,7 +149,7 @@ export default function BuyerOrdersPage() {
     loadOrders();
   }, [loadOrders]);
 
-  // Deteksi username / user_id pembeli dari storage
+  // Deteksi username / user_id / token Sanctum pembeli dari localStorage
   const getBuyerSession = () => {
     if (typeof window === 'undefined') return {};
     const info: { id?: number; username?: string; pi_uid?: string; token?: string } = {};
@@ -170,6 +176,78 @@ export default function BuyerOrdersPage() {
       }
     }
     return info;
+  };
+
+  // Konfirmasi Pesanan Diterima -> Memicu Pencairan Otomatis A2U ke Penjual
+  const handleConfirmDelivered = async (order: Order) => {
+    const confirmResult = await Swal.fire({
+      title: 'Konfirmasi Pesanan Diterima?',
+      text: `Pastikan paket #${order.order_number || order.id} sudah Anda terima dengan baik. Dana transaksi akan otomatis diteruskan ke dompet Pi penjual.`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#059669',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: 'Ya, Pesanan Diterima',
+      cancelButtonText: 'Batal',
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setConfirmingOrderId(order.id);
+    try {
+      const session = getBuyerSession();
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (session.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/orders/${order.id}/delivered`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || 'Gagal mengonfirmasi pesanan diterima.');
+      }
+
+      if (json.payout && json.payout.status === 'completed') {
+        await Swal.fire({
+          title: 'Pesanan Selesai!',
+          text: `Terima kasih! Dana sebesar π ${json.payout.net_amount} telah otomatis dikirim ke dompet Pi penjual.`,
+          icon: 'success',
+          confirmButtonColor: '#059669',
+        });
+      } else if (json.payout_warning) {
+        await Swal.fire({
+          title: 'Pesanan Selesai!',
+          text: `Pesanan berhasil dikonfirmasi selesai. Pencairan dana ke penjual sedang diproses oleh sistem (${json.payout_warning}).`,
+          icon: 'success',
+          confirmButtonColor: '#059669',
+        });
+      } else {
+        await Swal.fire({
+          title: 'Pesanan Selesai!',
+          text: 'Pesanan berhasil dikonfirmasi diterima. Anda sekarang dapat memberikan ulasan produk.',
+          icon: 'success',
+          confirmButtonColor: '#059669',
+        });
+      }
+
+      loadOrders();
+    } catch (err: any) {
+      Swal.fire(
+        'Gagal',
+        err?.message || 'Terjadi kesalahan saat mengonfirmasi pesanan.',
+        'error'
+      );
+    } finally {
+      setConfirmingOrderId(null);
+    }
   };
 
   const handleSendReplyToSeller = async (e: React.FormEvent) => {
@@ -393,6 +471,8 @@ export default function BuyerOrdersPage() {
         <div className="space-y-4">
           {orders.map((order) => {
             const canReviewOrder = order.status === 'paid' || order.status === 'completed';
+            const canConfirmDelivered =
+              order.status === 'paid' || order.status === 'processing';
 
             return (
               <div
@@ -576,13 +656,53 @@ export default function BuyerOrdersPage() {
                     <strong className="text-gray-800">{t('addressLabel')}:</strong>{' '}
                     {order.shipping_address}
                   </p>
+                  {order.tracking_number && (
+                    <p>
+                      <strong className="text-gray-800">No. Resi:</strong>{' '}
+                      <span className="font-mono font-semibold text-gray-900">
+                        {order.tracking_number}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
-                <div className="flex justify-between items-center pt-2 text-sm">
-                  <span className="font-bold text-gray-700">{t('totalTransactionLabel')}</span>
-                  <span className="text-base font-extrabold text-amber-600">
-                    π {order.total_amount_pi}
-                  </span>
+                {/* Footer Total Transaksi & Tombol Konfirmasi Pesanan Diterima */}
+                <div className="flex flex-wrap justify-between items-center gap-3 pt-2 text-sm">
+                  <div>
+                    <span className="text-xs text-gray-500 block">
+                      {t('totalTransactionLabel')}
+                    </span>
+                    <span className="text-base font-extrabold text-amber-600">
+                      π {order.total_amount_pi}
+                    </span>
+                  </div>
+
+                  {canConfirmDelivered && (
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmDelivered(order)}
+                      disabled={confirmingOrderId === order.id}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                    >
+                      {confirmingOrderId === order.id ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Memproses Pencairan...</span>
+                        </>
+                      ) : (
+                        <>
+                          <PackageCheck className="w-4 h-4" />
+                          <span>Pesanan Diterima</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {order.status === 'completed' && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-2xl border border-emerald-100">
+                      <PackageCheck className="w-4 h-4" /> Pesanan Diterima & Selesai
+                    </span>
+                  )}
                 </div>
               </div>
             );
