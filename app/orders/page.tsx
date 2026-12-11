@@ -80,6 +80,17 @@ interface Order {
   items: OrderItem[];
 }
 
+interface FeeSettingItem {
+  id: number;
+  key: string;
+  name: string;
+  fee_type: 'percent' | 'fixed';
+  fee_value: number;
+  min_fee_pi: number;
+  max_fee_pi: number | null;
+  is_active: boolean;
+}
+
 const DATE_LOCALES: Record<string, string> = {
   en: 'en-US',
   id: 'id-ID',
@@ -93,6 +104,9 @@ export default function BuyerOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // State setting potongan biaya pembatalan pembeli (buyer_cancel_fee)
+  const [cancelFeeSetting, setCancelFeeSetting] = useState<FeeSettingItem | null>(null);
 
   // State loading tombol "Pesanan Diterima" & "Batalkan & Refund Pi" per Order ID
   const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
@@ -135,6 +149,11 @@ export default function BuyerOrdersPage() {
     return `${DOMAIN_BASE_URL}/public/products/${fileName}`;
   };
 
+  const formatCleanPi = (val: number): string => {
+    if (!Number.isFinite(val) || val <= 0) return '0';
+    return val.toFixed(7).replace(/\.?0+$/, '') || '0';
+  };
+
   const loadOrders = useCallback(() => {
     orderService
       .getBuyerOrders()
@@ -149,9 +168,54 @@ export default function BuyerOrdersPage() {
       .finally(() => setLoading(false));
   }, [t]);
 
+  const loadFeeSettings = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/fee-settings`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const json = await res.json();
+      if (res.ok && json.success && Array.isArray(json.data)) {
+        const found = json.data.find((item: FeeSettingItem) => item.key === 'buyer_cancel_fee');
+        setCancelFeeSetting(found || null);
+      }
+    } catch {
+      // Abaikan jika endpoint belum tersedia, default 0% fee
+    }
+  }, [API_BASE_URL]);
+
   useEffect(() => {
     loadOrders();
-  }, [loadOrders]);
+    loadFeeSettings();
+  }, [loadOrders, loadFeeSettings]);
+
+  // Hitung rincian refund bersih setelah potongan biaya pembatalan (jika ada)
+  const calculateRefundBreakdown = (grossPi: number) => {
+    if (!cancelFeeSetting || !cancelFeeSetting.is_active || Number(cancelFeeSetting.fee_value) <= 0) {
+      return { gross: grossPi, fee: 0, net: grossPi };
+    }
+
+    let rawFee =
+      cancelFeeSetting.fee_type === 'fixed'
+        ? Number(cancelFeeSetting.fee_value)
+        : grossPi * (Number(cancelFeeSetting.fee_value) / 100);
+
+    if (Number(cancelFeeSetting.min_fee_pi) > 0 && rawFee < Number(cancelFeeSetting.min_fee_pi)) {
+      rawFee = Number(cancelFeeSetting.min_fee_pi);
+    }
+
+    if (
+      cancelFeeSetting.max_fee_pi !== null &&
+      Number(cancelFeeSetting.max_fee_pi) > 0 &&
+      rawFee > Number(cancelFeeSetting.max_fee_pi)
+    ) {
+      rawFee = Number(cancelFeeSetting.max_fee_pi);
+    }
+
+    const fee = Number(Math.min(grossPi, Math.max(0, rawFee)).toFixed(7));
+    const net = Number(Math.max(0, grossPi - fee).toFixed(7));
+    return { gross: grossPi, fee, net };
+  };
 
   // Deteksi username / user_id / token Sanctum pembeli dari localStorage
   const getBuyerSession = () => {
@@ -194,10 +258,26 @@ export default function BuyerOrdersPage() {
   // Pembatalan Pesanan oleh Pembeli sebelum dikirim Seller -> Refund Otomatis A2U ke Wallet Pembeli
   const handleCancelAndRefund = async (order: Order) => {
     const isPaid = order.status === 'paid';
+    const grossAmount = parseFloat(String(order.total_amount_pi)) || 0;
+    const refundInfo = calculateRefundBreakdown(grossAmount);
+
     const confirmResult = await Swal.fire({
       title: isPaid ? t('cancelRefundConfirmTitle') : t('cancelOrderConfirmTitle'),
-      text: isPaid
-        ? `${t('cancelRefundConfirmText')} (#${order.order_number || order.id} — π ${order.total_amount_pi})`
+      html: isPaid
+        ? `
+          <div style="text-align:left;font-size:13px;line-height:1.65;">
+            <p style="margin-bottom:8px;">${t('cancelRefundConfirmText')} (<strong>#${order.order_number || order.id}</strong>)</p>
+            <div><strong>Order Paid:</strong> π ${formatCleanPi(refundInfo.gross)}</div>
+            ${
+              refundInfo.fee > 0
+                ? `<div><strong>Cancellation Fee:</strong> -π ${formatCleanPi(refundInfo.fee)}</div>`
+                : ''
+            }
+            <div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;color:#059669;font-size:14px;">
+              <strong>Net Refund to Pi Wallet:</strong> π ${formatCleanPi(refundInfo.net)}
+            </div>
+          </div>
+        `
         : `${t('cancelUnpaidConfirmText')} (#${order.order_number || order.id})`,
       icon: 'warning',
       showCancelButton: true,
@@ -217,7 +297,7 @@ export default function BuyerOrdersPage() {
           await ensurePiWalletScope();
         } catch {
           throw new Error(
-            'Izin akses alamat dompet (wallet_address) di Pi Browser diperlukan agar dana refund dapat dikirim ke wallet Anda.'
+            'Wallet address permission (wallet_address scope) in Pi Browser is required so your Pi refund can be sent to your wallet.'
           );
         }
       }
@@ -263,7 +343,7 @@ export default function BuyerOrdersPage() {
     }
   };
 
-  // Konfirmasi Pesanan Diterima -> Memicu Pencairan Otomatis A2U ke Penjual
+  // Konfirmasi Pesanan Diterima -> Dana Kotor Masuk ke Saldo Toko Seller (Withdraw dilakukan terpisah oleh Seller)
   const handleConfirmDelivered = async (order: Order) => {
     const confirmResult = await Swal.fire({
       title: t('confirmReceivedTitle'),
@@ -300,28 +380,12 @@ export default function BuyerOrdersPage() {
         throw new Error(json.message || t('confirmReceivedFailedText'));
       }
 
-      if (json.payout && json.payout.status === 'completed') {
-        await Swal.fire({
-          title: t('orderCompletedSuccessTitle'),
-          text: `${t('orderCompletedPayoutSuccessText')} (π ${json.payout.net_amount})`,
-          icon: 'success',
-          confirmButtonColor: '#059669',
-        });
-      } else if (json.payout_warning) {
-        await Swal.fire({
-          title: t('orderCompletedSuccessTitle'),
-          text: `${t('orderCompletedPayoutWarningText')} (${json.payout_warning})`,
-          icon: 'success',
-          confirmButtonColor: '#059669',
-        });
-      } else {
-        await Swal.fire({
-          title: t('orderCompletedSuccessTitle'),
-          text: t('orderCompletedReviewHint'),
-          icon: 'success',
-          confirmButtonColor: '#059669',
-        });
-      }
+      await Swal.fire({
+        title: t('orderCompletedSuccessTitle'),
+        text: json.message || t('orderCompletedReviewHint'),
+        icon: 'success',
+        confirmButtonColor: '#059669',
+      });
 
       loadOrders();
     } catch (err: any) {
@@ -824,7 +888,7 @@ export default function BuyerOrdersPage() {
                       </button>
                     )}
 
-                    {/* Tombol Konfirmasi Pesanan Diterima */}
+                    {/* Tombol Konfirmasi Pesanan Diterima (kredit saldo kotor ke toko seller) */}
                     {canConfirmDelivered && (
                       <button
                         type="button"
@@ -837,7 +901,7 @@ export default function BuyerOrdersPage() {
                         {confirmingOrderId === order.id ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>{t('processingPayoutBtn')}</span>
+                            <span>{t('processingBtn') || 'Processing...'}</span>
                           </>
                         ) : (
                           <>
@@ -888,3 +952,5 @@ export default function BuyerOrdersPage() {
     </div>
   );
 }
+
+Langkah terakhir agar seluruh siklus lengkap: silakan kirimkan file **Halaman Admin** Anda (`app/admin/page.tsx`) jika ingin ditambahkan panel pengaturan **Fee Settings (`seller_payout_fee` & `buyer_cancel_fee`)** agar Admin bisa mengubah potongan komisi withdraw penjual maupun biaya pembatalan pembeli langsung dari antarmuka web.
