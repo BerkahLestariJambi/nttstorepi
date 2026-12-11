@@ -21,6 +21,8 @@ import {
   X,
   MessageSquare,
   PackageCheck,
+  RotateCcw,
+  Timer,
 } from 'lucide-react';
 
 interface ReplyNode {
@@ -67,13 +69,14 @@ interface Order {
   user_id?: number;
   order_number: string;
   total_amount_pi: string;
-  status: 'pending' | 'processing' | 'paid' | 'completed' | 'cancelled';
+  status: 'pending' | 'processing' | 'paid' | 'shipped' | 'completed' | 'cancelled';
   status_delivered_order?: string;
   tracking_number?: string;
   recipient_name: string;
   phone_number: string;
   shipping_address: string;
   created_at: string;
+  updated_at?: string;
   items: OrderItem[];
 }
 
@@ -91,8 +94,9 @@ export default function BuyerOrdersPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // State loading tombol "Pesanan Diterima" per Order ID
+  // State loading tombol "Pesanan Diterima" & "Batalkan & Refund Pi" per Order ID
   const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
 
   // State untuk Modal Review Produk + Upload Foto/Video
   const [reviewTarget, setReviewTarget] = useState<{
@@ -176,6 +180,69 @@ export default function BuyerOrdersPage() {
       }
     }
     return info;
+  };
+
+  // Pembatalan Pesanan oleh Pembeli sebelum dikirim Seller -> Refund Otomatis A2U ke Wallet Pembeli
+  const handleCancelAndRefund = async (order: Order) => {
+    const isPaid = order.status === 'paid';
+    const confirmResult = await Swal.fire({
+      title: isPaid ? 'Batalkan & Kembalikan Saldo Pi?' : 'Batalkan Pesanan?',
+      text: isPaid
+        ? `Pesanan #${order.order_number || order.id} belum dikirim oleh penjual. Dana sebesar π ${order.total_amount_pi} akan langsung dikembalikan ke dompet Pi Anda.`
+        : `Apakah Anda yakin ingin membatalkan pesanan #${order.order_number || order.id} yang belum dibayar?`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: isPaid ? 'Ya, Batalkan & Refund Pi' : 'Ya, Batalkan',
+      cancelButtonText: 'Kembali',
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setCancellingOrderId(order.id);
+    try {
+      const session = getBuyerSession();
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (session.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/orders/${order.id}/cancel-refund`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || 'Gagal membatalkan pesanan.');
+      }
+
+      await Swal.fire({
+        title: 'Pesanan Dibatalkan!',
+        text:
+          json.message ||
+          (isPaid
+            ? 'Pesanan dibatalkan dan dana telah dikembalikan ke dompet Pi Anda.'
+            : 'Pesanan berhasil dibatalkan.'),
+        icon: 'success',
+        confirmButtonColor: '#059669',
+      });
+
+      loadOrders();
+    } catch (err: any) {
+      Swal.fire(
+        'Gagal Membatalkan',
+        err?.message || 'Terjadi kesalahan saat membatalkan pesanan.',
+        'error'
+      );
+    } finally {
+      setCancellingOrderId(null);
+    }
   };
 
   // Konfirmasi Pesanan Diterima -> Memicu Pencairan Otomatis A2U ke Penjual
@@ -412,6 +479,7 @@ export default function BuyerOrdersPage() {
           </span>
         );
       case 'processing':
+      case 'shipped':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-semibold bg-blue-50 text-blue-600 px-3 py-1 rounded-full">
             {t('processingOrderStatus')}
@@ -470,9 +538,28 @@ export default function BuyerOrdersPage() {
       ) : (
         <div className="space-y-4">
           {orders.map((order) => {
-            const canReviewOrder = order.status === 'paid' || order.status === 'completed';
+            const hasValidTracking =
+              Boolean(order.tracking_number) &&
+              String(order.tracking_number).toUpperCase() !== 'PROSES';
+
+            const isShippingStarted =
+              order.status === 'processing' ||
+              order.status === 'shipped' ||
+              order.status_delivered_order === 'shipping' ||
+              order.status_delivered_order === 'delivered' ||
+              hasValidTracking;
+
+            // Pembeli boleh membatalkan selama status pending, atau sudah paid TAPI seller belum memproses pengiriman
+            const canCancelOrder =
+              order.status === 'pending' || (order.status === 'paid' && !isShippingStarted);
+
+            // Tombol Pesanan Diterima muncul jika pesanan sudah dibayar atau sedang dikirim
             const canConfirmDelivered =
-              order.status === 'paid' || order.status === 'processing';
+              order.status === 'paid' ||
+              order.status === 'processing' ||
+              order.status === 'shipped';
+
+            const canReviewOrder = order.status === 'paid' || order.status === 'completed';
 
             return (
               <div
@@ -666,7 +753,21 @@ export default function BuyerOrdersPage() {
                   )}
                 </div>
 
-                {/* Footer Total Transaksi & Tombol Konfirmasi Pesanan Diterima */}
+                {/* Info Otomatis 3 Hari untuk pesanan yang sudah masuk tahap pengiriman */}
+                {isShippingStarted &&
+                  order.status !== 'completed' &&
+                  order.status !== 'cancelled' && (
+                    <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-2xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-700">
+                      <Timer className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                      <span>
+                        Pesanan sedang diproses/dikirim. Sistem akan otomatis menyelesaikan pesanan
+                        dan meneruskan dana ke penjual dalam <strong>3 hari (72 jam)</strong> jika
+                        belum dikonfirmasi diterima.
+                      </span>
+                    </div>
+                  )}
+
+                {/* Footer Total Transaksi & Tombol Aksi Pembeli */}
                 <div className="flex flex-wrap justify-between items-center gap-3 pt-2 text-sm">
                   <div>
                     <span className="text-xs text-gray-500 block">
@@ -677,32 +778,71 @@ export default function BuyerOrdersPage() {
                     </span>
                   </div>
 
-                  {canConfirmDelivered && (
-                    <button
-                      type="button"
-                      onClick={() => handleConfirmDelivered(order)}
-                      disabled={confirmingOrderId === order.id}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-                    >
-                      {confirmingOrderId === order.id ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Memproses Pencairan...</span>
-                        </>
-                      ) : (
-                        <>
-                          <PackageCheck className="w-4 h-4" />
-                          <span>Pesanan Diterima</span>
-                        </>
-                      )}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Tombol Batalkan & Refund Pi (hanya muncul sebelum seller kirim barang) */}
+                    {canCancelOrder && (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelAndRefund(order)}
+                        disabled={
+                          cancellingOrderId === order.id || confirmingOrderId === order.id
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 disabled:opacity-60 text-xs font-bold transition cursor-pointer"
+                      >
+                        {cancellingOrderId === order.id ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Memproses Refund...</span>
+                          </>
+                        ) : (
+                          <>
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>
+                              {order.status === 'paid'
+                                ? 'Batalkan & Refund Pi'
+                                : 'Batalkan Pesanan'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )}
 
-                  {order.status === 'completed' && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-2xl border border-emerald-100">
-                      <PackageCheck className="w-4 h-4" /> Pesanan Diterima & Selesai
-                    </span>
-                  )}
+                    {/* Tombol Konfirmasi Pesanan Diterima */}
+                    {canConfirmDelivered && (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDelivered(order)}
+                        disabled={
+                          confirmingOrderId === order.id || cancellingOrderId === order.id
+                        }
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                      >
+                        {confirmingOrderId === order.id ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Memproses Pencairan...</span>
+                          </>
+                        ) : (
+                          <>
+                            <PackageCheck className="w-4 h-4" />
+                            <span>Pesanan Diterima</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {order.status === 'completed' && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-2xl border border-emerald-100">
+                        <PackageCheck className="w-4 h-4" /> Pesanan Diterima & Selesai
+                      </span>
+                    )}
+
+                    {order.status === 'cancelled' && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600 bg-red-50 px-3.5 py-2 rounded-2xl border border-red-100">
+                        <X className="w-4 h-4" /> Dibatalkan & Dana Dikembalikan
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );
