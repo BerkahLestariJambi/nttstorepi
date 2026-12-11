@@ -83,10 +83,18 @@ interface ProductReviewItem {
   }[];
 }
 
+const DATE_LOCALES: Record<string, string> = {
+  en: 'en-US',
+  id: 'id-ID',
+  zh: 'zh-CN',
+  ja: 'ja-JP',
+  ar: 'ar-SA',
+};
+
 export default function ProductGrid() {
   const router = useRouter();
   const { addToCart: addToLocalCart } = useCart();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const [products, setProducts] = useState<Product[]>([]);
   const [activeLives, setActiveLives] = useState<ActiveLiveInfo[]>([]);
@@ -284,7 +292,7 @@ export default function ProductGrid() {
   const handleOpenQtyModal = (product: Product) => {
     const { remainingStock } = getProductMetrics(product);
     if (remainingStock <= 0) {
-      Swal.fire('Stok Habis', 'Maaf, stok produk ini sedang kosong.', 'warning');
+      Swal.fire(t('outOfStockTitle'), t('outOfStockMessage'), 'warning');
       return;
     }
     setSelectedProductForCart(product);
@@ -305,7 +313,7 @@ export default function ProductGrid() {
           id: String(product.id),
           product_id: product.id,
           name: product.name,
-          category: 'Umum',
+          category: t('generalCategory'),
           priceIdr: 0,
           pricePi: numericPrice,
           image: product.image_url,
@@ -339,7 +347,7 @@ export default function ProductGrid() {
     const { remainingStock } = getProductMetrics(product);
     const { numericPrice } = getDisplayPrices(product);
     if (remainingStock <= 0) {
-      Swal.fire('Stok Habis', 'Maaf, stok produk ini sedang kosong.', 'warning');
+      Swal.fire(t('outOfStockTitle'), t('outOfStockMessage'), 'warning');
       return;
     }
 
@@ -350,7 +358,7 @@ export default function ProductGrid() {
           id: String(product.id),
           product_id: product.id,
           name: product.name,
-          category: 'Umum',
+          category: t('generalCategory'),
           priceIdr: 0,
           pricePi: numericPrice,
           image: product.image_url,
@@ -449,14 +457,16 @@ export default function ProductGrid() {
                       className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-md animate-pulse"
                     >
                       <Radio className="w-3 h-3" />
-                      <span>LIVE • {liveSession.viewer_count}</span>
+                      <span>
+                        {t('liveBadge')} • {liveSession.viewer_count}
+                      </span>
                     </Link>
                   )}
 
                   {isOutOfStock && (
                     <div className="absolute inset-0 z-20 bg-black/50 flex items-center justify-center">
                       <span className="bg-red-600 text-white text-[11px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wide">
-                        Stok Habis
+                        {t('outOfStockBadge')}
                       </span>
                     </div>
                   )}
@@ -476,7 +486,7 @@ export default function ProductGrid() {
                 <button
                   type="button"
                   onClick={() => handleOpenReviewsModal(product)}
-                  title="Klik untuk melihat ulasan pembeli"
+                  title={t('clickToViewReviewsTooltip')}
                   className="mt-2 inline-flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-lg hover:bg-amber-50/80 transition cursor-pointer group"
                 >
                   <div className="flex items-center gap-0.5">
@@ -498,7 +508,7 @@ export default function ProductGrid() {
                     {reviewCount > 0 ? avgRating.toFixed(1) : '0.0'}
                   </span>
                   <span className="text-[11px] text-amber-700 font-semibold underline decoration-amber-300 group-hover:text-amber-800">
-                    ({reviewCount} ulasan)
+                    ({reviewCount} {t('reviewsCountSuffix')})
                   </span>
                 </button>
 
@@ -513,10 +523,10 @@ export default function ProductGrid() {
                         : 'text-emerald-600'
                     }`}
                   >
-                    Sisa Stok: <strong>{remainingStock}</strong>
+                    {t('remainingStockLabel')}: <strong>{remainingStock}</strong>
                   </span>
                   <span className="text-gray-500 font-medium">
-                    Terjual: <strong className="text-gray-800">{sold}</strong>
+                    {t('sold')}: <strong className="text-gray-800">{sold}</strong>
                   </span>
                 </div>
               </div>
@@ -543,7 +553,7 @@ export default function ProductGrid() {
                     className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs transition"
                   >
                     <Radio className="w-3.5 h-3.5 animate-pulse" />
-                    <span>Tonton Live Sekarang</span>
+                    <span>{t('watchLiveNowBtn')}</span>
                   </Link>
                 )}
 
@@ -611,7 +621,7 @@ export default function ProductGrid() {
                 )}
                 <div className="min-w-0">
                   <h4 className="text-sm font-extrabold text-gray-900 truncate">
-                    Ulasan: {reviewModalProduct.name}
+                    {t('reviewsModalPrefix')}: {reviewModalProduct.name}
                   </h4>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
@@ -619,7 +629,7 @@ export default function ProductGrid() {
                       {reviewsStats.total > 0 ? reviewsStats.avg.toFixed(1) : '0.0'}
                     </span>
                     <span className="text-[11px] text-gray-400">
-                      • {reviewsStats.total} ulasan pembeli
+                      • {reviewsStats.total} {t('buyerReviewsCountSuffix')}
                     </span>
                   </div>
                 </div>
@@ -638,21 +648,21 @@ export default function ProductGrid() {
               {loadingReviews ? (
                 <div className="py-10 flex flex-col items-center justify-center text-gray-400 gap-2">
                   <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
-                  <span className="text-xs">Memuat ulasan pembeli...</span>
+                  <span className="text-xs">{t('loadingBuyerReviews')}</span>
                 </div>
               ) : reviewsList.length === 0 ? (
                 <div className="py-10 text-center space-y-2">
                   <MessageSquare className="w-10 h-10 text-gray-200 mx-auto" />
                   <p className="text-xs font-semibold text-gray-600">
-                    Belum ada ulasan untuk produk ini.
+                    {t('noReviewsForProductYet')}
                   </p>
                   <p className="text-[11px] text-gray-400">
-                    Jadilah pembeli pertama yang memberikan ulasan setelah bertransaksi!
+                    {t('beFirstReviewerHint')}
                   </p>
                 </div>
               ) : (
                 reviewsList.map((rev) => {
-                  const reviewerName = rev.user?.name || rev.user?.username || 'Pembeli Pi';
+                  const reviewerName = rev.user?.name || rev.user?.username || t('piBuyerDefaultName');
                   return (
                     <div
                       key={rev.id}
@@ -662,15 +672,18 @@ export default function ProductGrid() {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-xs font-bold text-gray-900">{reviewerName}</span>
                           <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full">
-                            <CheckCircle2 className="w-2.5 h-2.5" /> Terverifikasi
+                            <CheckCircle2 className="w-2.5 h-2.5" /> {t('verifiedShortBadge')}
                           </span>
                         </div>
                         <span className="text-[10px] text-gray-400">
-                          {new Date(rev.created_at).toLocaleDateString('id-ID', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
+                          {new Date(rev.created_at).toLocaleDateString(
+                            DATE_LOCALES[language] || 'en-US',
+                            {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            }
+                          )}
                         </span>
                       </div>
 
@@ -713,7 +726,7 @@ export default function ProductGrid() {
                               >
                                 <img
                                   src={mediaSrc}
-                                  alt="Bukti ulasan"
+                                  alt={t('reviewEvidenceAlt')}
                                   className="w-20 h-20 rounded-xl object-cover border border-gray-200"
                                 />
                               </a>
@@ -733,7 +746,7 @@ export default function ProductGrid() {
                               >
                                 <span className="font-bold text-purple-900 inline-flex items-center gap-1">
                                   {rep.is_seller && <Store className="w-3 h-3" />}
-                                  {rep.user?.name || rep.user?.username || 'Penjual'}:
+                                  {rep.user?.name || rep.user?.username || t('sellerBadgeLabel')}:
                                 </span>{' '}
                                 <span className="text-gray-700">{rep.comment}</span>
                               </div>
@@ -741,7 +754,7 @@ export default function ProductGrid() {
                           ) : (
                             <div className="p-2 rounded-xl bg-purple-50/70 border border-purple-100 text-[11px]">
                               <span className="font-bold text-purple-900 inline-flex items-center gap-1">
-                                <Store className="w-3 h-3" /> Respon Penjual:
+                                <Store className="w-3 h-3" /> {t('sellerResponseLabel')}:
                               </span>{' '}
                               <span className="text-gray-700">{rev.seller_reply}</span>
                             </div>
@@ -761,14 +774,14 @@ export default function ProductGrid() {
                 onClick={() => setReviewModalProduct(null)}
                 className="px-4 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
               >
-                Tutup
+                {t('closeBtn')}
               </button>
               <Link
                 href={`/products/${reviewModalProduct.slug}#reviews`}
                 onClick={() => setReviewModalProduct(null)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition"
               >
-                <span>Buka Halaman Produk</span>
+                <span>{t('openProductPageBtn')}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -806,7 +819,7 @@ export default function ProductGrid() {
                       π {activeFormatted}
                     </p>
                     <p className="text-[11px] text-gray-500 mt-0.5">
-                      Sisa stok: <strong className="text-gray-800">{remainingStock}</strong>
+                      {t('remainingStockLabel')}: <strong className="text-gray-800">{remainingStock}</strong>
                     </p>
                   </div>
                 </div>
@@ -820,7 +833,7 @@ export default function ProductGrid() {
               </div>
 
               <div className="flex items-center justify-between bg-gray-50 px-4 py-2.5 rounded-2xl">
-                <span className="text-xs font-semibold text-gray-600">Quantity</span>
+                <span className="text-xs font-semibold text-gray-600">{t('quantityLabel')}</span>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
