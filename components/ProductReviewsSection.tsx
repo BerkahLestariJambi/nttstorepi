@@ -14,6 +14,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface ReviewMedia {
   type: 'image' | 'video';
@@ -63,10 +64,20 @@ interface AuthSessionInfo {
   token?: string;
 }
 
+const DATE_LOCALES: Record<string, string> = {
+  en: 'en-US',
+  id: 'id-ID',
+  zh: 'zh-CN',
+  ja: 'ja-JP',
+  ar: 'ar-SA',
+};
+
 export default function ProductReviewsSection({
   productId,
   sellerUserId,
 }: ProductReviewsSectionProps) {
+  const { t, language } = useLanguage();
+
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [averageRating, setAverageRating] = useState<number>(0);
   const [totalReviews, setTotalReviews] = useState<number>(0);
@@ -222,14 +233,14 @@ export default function ProductReviewsSection({
 
       const json = await res.json();
       if (!res.ok || json.success === false) {
-        throw new Error(json.message || 'Gagal mengirim balasan.');
+        throw new Error(json.message || t('replyFailedText'));
       }
 
       setReplyText('');
       setActiveReplyBox(null);
       await fetchReviews();
     } catch (err: any) {
-      Swal.fire('Gagal', err?.message || 'Terjadi kesalahan saat membalas.', 'error');
+      Swal.fire(t('failedTitle'), err?.message || t('replyErrorOccurredText'), 'error');
     } finally {
       setSubmittingReply(false);
     }
@@ -238,7 +249,7 @@ export default function ProductReviewsSection({
   // Render Rekursif untuk Balasan Bersarang (Nested Replies)
   const renderReplyNodes = (nodes: ReplyNode[], reviewId: number, depth = 1) => {
     return nodes.map((node) => {
-      const authorName = node.user?.name || node.user?.username || 'Pengguna';
+      const authorName = node.user?.name || node.user?.username || t('colUser');
       const isSellerBadge =
         node.is_seller || (sellerUserId && Number(node.user_id) === Number(sellerUserId));
 
@@ -262,15 +273,18 @@ export default function ProductReviewsSection({
                 <span className="font-bold text-gray-900">{authorName}</span>
                 {isSellerBadge && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-purple-800 bg-purple-100 px-2 py-0.5 rounded-full">
-                    <Store className="w-2.5 h-2.5" /> Penjual
+                    <Store className="w-2.5 h-2.5" /> {t('sellerBadgeLabel')}
                   </span>
                 )}
               </div>
               <span className="text-[10px] text-gray-400">
-                {new Date(node.created_at).toLocaleDateString('id-ID', {
-                  day: 'numeric',
-                  month: 'short',
-                })}
+                {new Date(node.created_at).toLocaleDateString(
+                  DATE_LOCALES[language] || 'en-US',
+                  {
+                    day: 'numeric',
+                    month: 'short',
+                  }
+                )}
               </span>
             </div>
 
@@ -290,7 +304,7 @@ export default function ProductReviewsSection({
                   }}
                   className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 hover:text-amber-900 cursor-pointer"
                 >
-                  <Reply className="w-3 h-3" /> Balas
+                  <Reply className="w-3 h-3" /> {t('replyBtn')}
                 </button>
               </div>
             )}
@@ -303,7 +317,7 @@ export default function ProductReviewsSection({
                 autoFocus
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                placeholder={`Balas ${activeReplyBox.targetName}...`}
+                placeholder={`${t('replyToTargetPlaceholder')} ${activeReplyBox.targetName}...`}
                 className="flex-1 px-3 py-1.5 bg-white border border-amber-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
               <button
@@ -341,10 +355,10 @@ export default function ProductReviewsSection({
         <div>
           <h2 className="text-lg font-extrabold text-gray-900 flex items-center gap-2">
             <MessageSquare className="w-5 h-5 text-amber-500" />
-            Ulasan & Testimoni Pembeli ({totalReviews})
+            {t('buyerReviewsTestimonialsHeading')} ({totalReviews})
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Ulasan asli dari pembeli beserta diskusi balasan penjual.
+            {t('buyerReviewsTestimonialsSubtitle')}
           </p>
         </div>
 
@@ -365,21 +379,24 @@ export default function ProductReviewsSection({
                 />
               ))}
             </div>
-            <span className="text-[11px] text-gray-500">{totalReviews} ulasan terverifikasi</span>
+            <span className="text-[11px] text-gray-500">
+              {totalReviews} {t('verifiedReviewsCountSuffix')}
+            </span>
           </div>
         </div>
       </div>
 
       {loading ? (
-        <p className="text-xs text-gray-400 py-6 text-center">Memuat ulasan pembeli...</p>
+        <p className="text-xs text-gray-400 py-6 text-center">{t('loadingBuyerReviews')}</p>
       ) : reviews.length === 0 ? (
         <div className="text-center py-10 text-gray-400 text-xs">
-          Belum ada ulasan untuk produk ini.
+          {t('noReviewsForProductYet')}
         </div>
       ) : (
         <div className="divide-y divide-gray-100 space-y-5">
           {reviews.map((rev) => {
-            const reviewerName = rev.user?.name || rev.user?.username || 'Pembeli NTTStorePi';
+            const reviewerName =
+              rev.user?.name || rev.user?.username || t('defaultReviewerName');
 
             return (
               <div key={rev.id} className="pt-5 first:pt-0 space-y-2.5">
@@ -389,7 +406,7 @@ export default function ProductReviewsSection({
                       <span className="font-bold text-sm text-gray-900">{reviewerName}</span>
                       {rev.is_verified_purchase && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                          <CheckCircle2 className="w-3 h-3" /> Pembelian Terverifikasi
+                          <CheckCircle2 className="w-3 h-3" /> {t('verifiedPurchaseBadge')}
                         </span>
                       )}
                     </div>
@@ -407,11 +424,14 @@ export default function ProductReviewsSection({
                   </div>
 
                   <span className="text-[11px] text-gray-400">
-                    {new Date(rev.created_at).toLocaleDateString('id-ID', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
+                    {new Date(rev.created_at).toLocaleDateString(
+                      DATE_LOCALES[language] || 'en-US',
+                      {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      }
+                    )}
                   </span>
                 </div>
 
@@ -441,7 +461,7 @@ export default function ProductReviewsSection({
                             <button
                               type="button"
                               onClick={() => setLightboxMedia({ type: 'video', url: fullUrl })}
-                              title="Perbesar video"
+                              title={t('enlargeVideoTooltip')}
                               className="absolute top-2 right-2 bg-black/65 hover:bg-black/85 text-white p-1.5 rounded-lg transition cursor-pointer"
                             >
                               <Maximize2 className="w-3.5 h-3.5" />
@@ -466,7 +486,7 @@ export default function ProductReviewsSection({
                               >
                                 <img
                                   src={fullUrl}
-                                  alt="Bukti ulasan"
+                                  alt={t('reviewEvidenceAlt')}
                                   className="w-full h-full object-cover group-hover:scale-105 transition"
                                 />
                               </button>
@@ -491,7 +511,7 @@ export default function ProductReviewsSection({
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
                   >
                     <Reply className="w-3.5 h-3.5" />
-                    <span>Balas Ulasan</span>
+                    <span>{t('replyToReviewBtn')}</span>
                   </button>
                 </div>
 
@@ -502,7 +522,7 @@ export default function ProductReviewsSection({
                       autoFocus
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder={`Tulis balasan untuk ${activeReplyBox.targetName}...`}
+                      placeholder={`${t('writeReplyForTargetPlaceholder')} ${activeReplyBox.targetName}...`}
                       className="flex-1 px-3 py-2 bg-gray-50 border border-purple-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                     />
                     <button
@@ -515,7 +535,7 @@ export default function ProductReviewsSection({
                       ) : (
                         <Send className="w-3.5 h-3.5" />
                       )}
-                      <span>Kirim</span>
+                      <span>{t('sendBtn')}</span>
                     </button>
                     <button
                       type="button"
@@ -564,7 +584,7 @@ export default function ProductReviewsSection({
             ) : (
               <img
                 src={lightboxMedia.url}
-                alt="Detail testimoni"
+                alt={t('testimonialDetailAlt')}
                 className="max-h-[80vh] w-auto rounded-2xl shadow-2xl object-contain"
               />
             )}
