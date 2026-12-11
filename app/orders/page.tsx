@@ -952,5 +952,3 @@ export default function BuyerOrdersPage() {
     </div>
   );
 }
-
-Langkah terakhir agar seluruh siklus lengkap: silakan kirimkan file **Halaman Admin** Anda (`app/admin/page.tsx`) jika ingin ditambahkan panel pengaturan **Fee Settings (`seller_payout_fee` & `buyer_cancel_fee`)** agar Admin bisa mengubah potongan komisi withdraw penjual maupun biaya pembatalan pembeli langsung dari antarmuka web.
