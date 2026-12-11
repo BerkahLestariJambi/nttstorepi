@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   Package,
   Plus,
@@ -20,6 +20,9 @@ import {
   Layers,
   Upload,
   Radio,
+  Wallet,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { productService } from '@/services/productService';
 import Swal from 'sweetalert2';
@@ -41,6 +44,24 @@ interface SellerProduct {
   images?: string[];
   category_id?: number;
   category?: { id?: number; name: string };
+}
+
+interface PiA2uPayout {
+  id: number;
+  seller_id: number;
+  order_reference: string;
+  network: 'mainnet' | 'testnet';
+  recipient_pi_uid: string;
+  recipient_wallet_address: string | null;
+  gross_amount: string;
+  fee_amount: string;
+  net_amount: string;
+  pi_payment_id: string | null;
+  txid: string | null;
+  status: 'pending' | 'created' | 'submitted' | 'completed' | 'cancelled' | 'failed';
+  memo: string | null;
+  error_message: string | null;
+  created_at: string;
 }
 
 interface NewImageItem {
@@ -119,9 +140,14 @@ async function compressImageFile(file: File, maxDimension = 1280, quality = 0.82
 }
 
 export default function SellerDashboard() {
+  const [activeTab, setActiveTab] = useState<'products' | 'payouts'>('products');
   const [products, setProducts] = useState<SellerProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // State Riwayat Pencairan Dana Pi (A2U)
+  const [payouts, setPayouts] = useState<PiA2uPayout[]>([]);
+  const [loadingPayouts, setLoadingPayouts] = useState<boolean>(false);
 
   // State Modal (Bisa untuk Tambah maupun Edit)
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -148,6 +174,33 @@ export default function SellerDashboard() {
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
   const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
+
+  // Ambil token Sanctum dari localStorage
+  const getAuthToken = (): string | null => {
+    if (typeof window === 'undefined') return null;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      const val = window.localStorage.getItem(key);
+      if (!val || val === 'null' || val === 'undefined') continue;
+      const clean = val.trim();
+      if (/^\d+\|[A-Za-z0-9]{20,}$/.test(clean) || clean.startsWith('eyJ')) {
+        return clean.replace(/^Bearer\s+/i, '');
+      }
+      if (clean.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(clean);
+          const token = parsed?.token || parsed?.access_token || parsed?.data?.token;
+          if (typeof token === 'string' && token.length > 15) {
+            return token.replace(/^Bearer\s+/i, '');
+          }
+        } catch {
+          // abaikan
+        }
+      }
+    }
+    return null;
+  };
 
   const resolveProductImageUrl = (url?: string | null): string => {
     if (!url || typeof url !== 'string' || url.trim() === '') return '';
@@ -185,9 +238,40 @@ export default function SellerDashboard() {
     }
   };
 
+  const loadPayoutHistory = useCallback(async () => {
+    setLoadingPayouts(true);
+    try {
+      const token = getAuthToken();
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/pi/a2u/history`, {
+        method: 'GET',
+        headers,
+        credentials: 'include',
+      });
+
+      const json = await res.json();
+      if (res.ok) {
+        const list = json?.data?.data || json?.data || [];
+        setPayouts(Array.isArray(list) ? list : []);
+      }
+    } catch (err) {
+      console.error('Gagal memuat riwayat pencairan dana A2U:', err);
+    } finally {
+      setLoadingPayouts(false);
+    }
+  }, [API_BASE_URL]);
+
   useEffect(() => {
     loadSellerProducts();
-  }, []);
+    loadPayoutHistory();
+  }, [loadPayoutHistory]);
 
   const cleanupNewPreviews = (items: NewImageItem[]) => {
     items.forEach((item) => URL.revokeObjectURL(item.preview));
@@ -483,7 +567,31 @@ export default function SellerDashboard() {
     return sum + activePrice * getRemainingStock(p);
   }, 0);
 
+  const totalDisbursedPi = payouts
+    .filter((item) => item.status === 'completed')
+    .reduce((sum, item) => sum + (parseFloat(item.net_amount) || 0), 0);
+
   const totalGalleryCount = existingImages.length + newImages.length;
+
+  const getPayoutStatusBadge = (status: PiA2uPayout['status']) => {
+    const styles: Record<string, string> = {
+      completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      submitted: 'bg-blue-50 text-blue-700 border-blue-200',
+      created: 'bg-amber-50 text-amber-700 border-amber-200',
+      pending: 'bg-gray-100 text-gray-700 border-gray-200',
+      failed: 'bg-red-50 text-red-700 border-red-200',
+      cancelled: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
+    return (
+      <span
+        className={`inline-block px-2.5 py-0.5 text-[10px] font-bold uppercase rounded-full border ${
+          styles[status] || styles.pending
+        }`}
+      >
+        {status}
+      </span>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-gray-50/50 p-4 sm:p-6 lg:p-8">
@@ -495,13 +603,13 @@ export default function SellerDashboard() {
               Dashboard Penjual NTTStorePi
             </h1>
             <p className="text-sm text-gray-500 mt-1">
-              Kelola katalog produk, promo flash sale, stok barang, dan pendapatan Pi Network Anda.
+              Kelola katalog produk, promo flash sale, stok barang, dan pencairan dana Pi Network (A2U) Anda.
             </p>
           </div>
           <div className="flex items-center gap-3">
             <button
               onClick={openAddModal}
-              className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-3 rounded-2xl shadow-sm transition active:scale-95 text-sm"
+              className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-3 rounded-2xl shadow-sm transition active:scale-95 text-sm cursor-pointer"
             >
               <Plus className="w-5 h-5" />
               <span>Tambah Produk</span>
@@ -516,8 +624,8 @@ export default function SellerDashboard() {
           </div>
         </div>
 
-        {/* Card Statistik */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Card Statistik (4 Kartu) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
               <Package className="w-6 h-6" />
@@ -545,7 +653,7 @@ export default function SellerDashboard() {
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <TrendingUp className="w-6 h-6" />
             </div>
             <div>
@@ -555,160 +663,340 @@ export default function SellerDashboard() {
               <h3 className="text-2xl font-extrabold text-gray-900">{totalStock} Unit</h3>
             </div>
           </div>
-        </div>
 
-        {/* Tabel Produk */}
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <h2 className="font-bold text-gray-900 text-lg flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-amber-500" /> Daftar Katalog Produk
-            </h2>
-
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Cari produk..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
+          <div
+            onClick={() => setActiveTab('payouts')}
+            className="bg-white p-5 rounded-2xl border border-emerald-100 shadow-sm flex items-center gap-4 cursor-pointer hover:border-emerald-300 transition"
+          >
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Wallet className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+                Dana Pi Cair (A2U)
+              </span>
+              <h3 className="text-2xl font-extrabold text-emerald-600">
+                π {totalDisbursedPi.toFixed(4)}
+              </h3>
             </div>
           </div>
+        </div>
 
-          {loading ? (
-            <div className="p-12 text-center text-gray-400 flex flex-col items-center justify-center gap-2">
-              <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
-              <span className="text-xs font-medium">Memuat katalog toko...</span>
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="p-12 text-center text-gray-400">
-              <Package className="w-12 h-12 mx-auto mb-2 opacity-30" />
-              <p className="text-sm">Belum ada produk yang cocok atau katalog masih kosong.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-gray-50/50 text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-100">
-                    <th className="p-4 pl-6">Produk</th>
-                    <th className="p-4">Harga (Pi)</th>
-                    <th className="p-4">Stok & Terjual</th>
-                    <th className="p-4">Kategori</th>
-                    <th className="p-4 pr-6 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 text-xs">
-                  {filteredProducts.map((p) => {
-                    const sisa = getRemainingStock(p);
-                    const thumbUrl = resolveProductImageUrl(p.image_url);
-                    const photoCount = Array.isArray(p.images) ? p.images.length : thumbUrl ? 1 : 0;
-                    const hasPromo =
-                      p.discount_price_pi !== null &&
-                      p.discount_price_pi !== undefined &&
-                      Number(p.discount_price_pi) > 0 &&
-                      Number(p.discount_price_pi) < Number(p.price_pi);
+        {/* Switcher Tab: Katalog Produk vs Riwayat Pencairan Dana A2U */}
+        <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-gray-100 shadow-sm w-fit">
+          <button
+            type="button"
+            onClick={() => setActiveTab('products')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              activeTab === 'products'
+                ? 'bg-amber-500 text-white shadow-xs'
+                : 'text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>Katalog Produk ({products.length})</span>
+          </button>
 
-                    return (
-                      <tr key={p.id} className="hover:bg-gray-50/50 transition">
-                        <td className="p-4 pl-6 flex items-center gap-3">
-                          <div className="relative w-12 h-12 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0 border border-gray-100 flex items-center justify-center">
-                            {thumbUrl ? (
-                              <img
-                                src={thumbUrl}
-                                alt={p.name}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <ImageIcon className="w-5 h-5 text-gray-400" />
-                            )}
-                            {photoCount > 1 && (
-                              <span className="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
-                                +{photoCount - 1}
-                              </span>
-                            )}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <h4 className="font-bold text-gray-900 line-clamp-1">{p.name}</h4>
-                              {p.is_flash_sale && (
-                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-700">
-                                  <Zap className="w-2.5 h-2.5" /> Flash Sale
-                                </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('payouts');
+              loadPayoutHistory();
+            }}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              activeTab === 'payouts'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>Riwayat Pencairan Pi ({payouts.length})</span>
+          </button>
+        </div>
+
+        {/* TAB 1: TABEL KATALOG PRODUK */}
+        {activeTab === 'products' && (
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+            <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <h2 className="font-bold text-gray-900 text-lg flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5 text-amber-500" /> Daftar Katalog Produk
+              </h2>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="Cari produk..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="p-12 text-center text-gray-400 flex flex-col items-center justify-center gap-2">
+                <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
+                <span className="text-xs font-medium">Memuat katalog toko...</span>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="p-12 text-center text-gray-400">
+                <Package className="w-12 h-12 mx-auto mb-2 opacity-30" />
+                <p className="text-sm">Belum ada produk yang cocok atau katalog masih kosong.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-gray-50/50 text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                      <th className="p-4 pl-6">Produk</th>
+                      <th className="p-4">Harga (Pi)</th>
+                      <th className="p-4">Stok & Terjual</th>
+                      <th className="p-4">Kategori</th>
+                      <th className="p-4 pr-6 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 text-xs">
+                    {filteredProducts.map((p) => {
+                      const sisa = getRemainingStock(p);
+                      const thumbUrl = resolveProductImageUrl(p.image_url);
+                      const photoCount = Array.isArray(p.images) ? p.images.length : thumbUrl ? 1 : 0;
+                      const hasPromo =
+                        p.discount_price_pi !== null &&
+                        p.discount_price_pi !== undefined &&
+                        Number(p.discount_price_pi) > 0 &&
+                        Number(p.discount_price_pi) < Number(p.price_pi);
+
+                      return (
+                        <tr key={p.id} className="hover:bg-gray-50/50 transition">
+                          <td className="p-4 pl-6 flex items-center gap-3">
+                            <div className="relative w-12 h-12 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0 border border-gray-100 flex items-center justify-center">
+                              {thumbUrl ? (
+                                <img
+                                  src={thumbUrl}
+                                  alt={p.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <ImageIcon className="w-5 h-5 text-gray-400" />
                               )}
-                              {!p.is_flash_sale && hasPromo && (
-                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600">
-                                  Promo
+                              {photoCount > 1 && (
+                                <span className="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
+                                  +{photoCount - 1}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-gray-400 line-clamp-1">
-                              {p.description || '-'}
-                            </p>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          {hasPromo ? (
-                            <div className="flex flex-col">
-                              <span className="font-extrabold text-orange-600">
-                                π {formatPiPrice(p.discount_price_pi)}
-                              </span>
-                              <span className="text-[10px] text-gray-400 line-through">
+                            <div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h4 className="font-bold text-gray-900 line-clamp-1">{p.name}</h4>
+                                {p.is_flash_sale && (
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-700">
+                                    <Zap className="w-2.5 h-2.5" /> Flash Sale
+                                  </span>
+                                )}
+                                {!p.is_flash_sale && hasPromo && (
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600">
+                                    Promo
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-gray-400 line-clamp-1">
+                                {p.description || '-'}
+                              </p>
+                            </div>
+                          </td>
+                          <td className="p-4">
+                            {hasPromo ? (
+                              <div className="flex flex-col">
+                                <span className="font-extrabold text-orange-600">
+                                  π {formatPiPrice(p.discount_price_pi)}
+                                </span>
+                                <span className="text-[10px] text-gray-400 line-through">
+                                  π {formatPiPrice(p.price_pi)}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="font-bold text-amber-600">
                                 π {formatPiPrice(p.price_pi)}
                               </span>
+                            )}
+                          </td>
+                          <td className="p-4">
+                            <div className="flex flex-col gap-1">
+                              <span
+                                className={`inline-block w-fit px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                  sisa > 0
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-red-50 text-red-700'
+                                }`}
+                              >
+                                Sisa: {sisa} / {p.stock}
+                              </span>
+                              <span className="text-[10px] text-gray-400">
+                                Terjual: {Number(p.sold ?? 0)} Unit
+                              </span>
                             </div>
-                          ) : (
-                            <span className="font-bold text-amber-600">
-                              π {formatPiPrice(p.price_pi)}
-                            </span>
+                          </td>
+                          <td className="p-4 text-gray-500 font-medium">
+                            {p.category?.name || 'Umum'}
+                          </td>
+                          <td className="p-4 pr-6 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                onClick={() => openEditModal(p)}
+                                className="p-2 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition cursor-pointer"
+                                title="Edit Produk & Flash Sale"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </button>
+
+                              <button
+                                onClick={() => handleDeleteProduct(p.id)}
+                                className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition cursor-pointer"
+                                title="Hapus Produk"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: RIWAYAT PENCAIRAN DANA PI (A2U PAYOUTS) */}
+        {activeTab === 'payouts' && (
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+            <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-bold text-gray-900 text-lg flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-emerald-600" /> Riwayat Pencairan Dana Pi (A2U)
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Dana otomatis ditransfer ke dompet Pi Anda setelah pembeli mengonfirmasi pesanan diterima.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={loadPayoutHistory}
+                disabled={loadingPayouts}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingPayouts ? 'animate-spin' : ''}`} />
+                <span>Segarkan Data</span>
+              </button>
+            </div>
+
+            {loadingPayouts ? (
+              <div className="p-12 text-center text-gray-400 flex flex-col items-center justify-center gap-2">
+                <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+                <span className="text-xs font-medium">Memuat riwayat pencairan dana Pi...</span>
+              </div>
+            ) : payouts.length === 0 ? (
+              <div className="p-12 text-center text-gray-400">
+                <Wallet className="w-12 h-12 mx-auto mb-2 opacity-30" />
+                <p className="text-sm font-semibold text-gray-600">
+                  Belum ada riwayat pencairan dana Pi
+                </p>
+                <p className="text-xs text-gray-400 mt-1">
+                  Pencairan otomatis akan muncul di sini setelah pembeli menekan tombol &quot;Pesanan Diterima&quot;.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-gray-50/50 text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                      <th className="p-4 pl-6">Referensi Order</th>
+                      <th className="p-4">Jaringan</th>
+                      <th className="p-4">Total / Potongan Fee</th>
+                      <th className="p-4">Diterima Bersih</th>
+                      <th className="p-4">Status</th>
+                      <th className="p-4 pr-6">TXID Blockchain</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 text-xs">
+                    {payouts.map((item) => (
+                      <tr key={item.id} className="hover:bg-gray-50/50 transition">
+                        <td className="p-4 pl-6">
+                          <span className="font-bold text-gray-900 block">
+                            #{item.order_reference}
+                          </span>
+                          <span className="text-[11px] text-gray-400">
+                            {new Date(item.created_at).toLocaleString('id-ID', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </td>
+
+                        <td className="p-4">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-purple-50 text-purple-700">
+                            {item.network}
+                          </span>
+                        </td>
+
+                        <td className="p-4 text-gray-600">
+                          <div>Gross: π {parseFloat(item.gross_amount).toFixed(4)}</div>
+                          <div className="text-[11px] text-gray-400">
+                            Fee: -π {parseFloat(item.fee_amount).toFixed(4)}
+                          </div>
+                        </td>
+
+                        <td className="p-4">
+                          <span className="font-extrabold text-emerald-600 text-sm">
+                            π {parseFloat(item.net_amount).toFixed(4)}
+                          </span>
+                        </td>
+
+                        <td className="p-4">
+                          {getPayoutStatusBadge(item.status)}
+                          {item.error_message && (
+                            <p
+                              className="text-[10px] text-red-600 mt-1 max-w-[180px] truncate"
+                              title={item.error_message}
+                            >
+                              {item.error_message}
+                            </p>
                           )}
                         </td>
-                        <td className="p-4">
-                          <div className="flex flex-col gap-1">
-                            <span
-                              className={`inline-block w-fit px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                sisa > 0
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-red-50 text-red-700'
-                              }`}
-                            >
-                              Sisa: {sisa} / {p.stock}
-                            </span>
-                            <span className="text-[10px] text-gray-400">
-                              Terjual: {Number(p.sold ?? 0)} Unit
-                            </span>
-                          </div>
-                        </td>
-                        <td className="p-4 text-gray-500 font-medium">
-                          {p.category?.name || 'Umum'}
-                        </td>
-                        <td className="p-4 pr-6 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              onClick={() => openEditModal(p)}
-                              className="p-2 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition"
-                              title="Edit Produk & Flash Sale"
-                            >
-                              <Edit className="w-4 h-4" />
-                            </button>
 
-                            <button
-                              onClick={() => handleDeleteProduct(p.id)}
-                              className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition"
-                              title="Hapus Produk"
+                        <td className="p-4 pr-6 font-mono text-[11px]">
+                          {item.txid ? (
+                            <a
+                              href={`https://blockexplorer.minepi.com/${
+                                item.network === 'testnet' ? 'testnet/' : ''
+                              }tx/${item.txid}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-600 hover:underline font-semibold"
                             >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                              <span>
+                                {item.txid.slice(0, 10)}...{item.txid.slice(-6)}
+                              </span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : (
+                            <span className="text-gray-400">-</span>
+                          )}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* MODAL TAMBAH / EDIT PRODUK */}
