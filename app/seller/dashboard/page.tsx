@@ -1790,4 +1790,3 @@ export default function SellerDashboard() {
     </div>
   );
 }
-```[cite: 2]
