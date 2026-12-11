@@ -131,8 +131,8 @@ export default function ReviewModal({
 
     if (mediaFiles.length + selected.length > 5) {
       Swal.fire(
-        'Maksimal 5 File',
-        'Anda hanya dapat mengunggah maksimal 5 foto/video.',
+        t('max5FilesTitle'),
+        t('max5FilesText'),
         'warning'
       );
       return;
@@ -142,8 +142,8 @@ export default function ReviewModal({
     for (const file of selected) {
       if (file.size > 25 * 1024 * 1024) {
         Swal.fire(
-          'Ukuran Terlalu Besar',
-          `File "${file.name}" melebihi batas 25MB.`,
+          t('fileTooLargeTitle'),
+          `${file.name} - ${t('fileExceeds25MbText')}`,
           'warning'
         );
         continue;
@@ -212,13 +212,13 @@ export default function ReviewModal({
       const json = await res.json();
 
       if (!res.ok || json.success === false) {
-        throw new Error(json.message || 'Gagal mengirim ulasan.');
+        throw new Error(json.message || t('submitReviewFailedText'));
       }
 
       Swal.fire({
         icon: 'success',
         title: t('successTitle'),
-        text: json.message || 'Terima kasih! Ulasan produk Anda berhasil dikirim.',
+        text: json.message || t('submitReviewSuccessText'),
         timer: 2000,
         showConfirmButton: false,
       });
@@ -233,7 +233,7 @@ export default function ReviewModal({
     } catch (err: any) {
       Swal.fire(
         t('failedTitle'),
-        err?.message || 'Terjadi kesalahan saat mengirim ulasan.',
+        err?.message || t('submitReviewErrorText'),
         'error'
       );
     } finally {
@@ -242,11 +242,11 @@ export default function ReviewModal({
   };
 
   const ratingLabels: Record<number, string> = {
-    1: 'Sangat Buruk / Produk Rusak',
-    2: 'Kurang Memuaskan',
-    3: 'Cukup Baik',
-    4: 'Bagus & Sesuai',
-    5: 'Sangat Bagus & Berkualitas!',
+    1: t('ratingLabel1'),
+    2: t('ratingLabel2'),
+    3: t('ratingLabel3'),
+    4: t('ratingLabel4'),
+    5: t('ratingLabel5'),
   };
 
   return (
@@ -272,7 +272,7 @@ export default function ReviewModal({
           )}
           <div className="pr-8">
             <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-              <CheckCircle2 className="w-3 h-3" /> Pembelian Terverifikasi
+              <CheckCircle2 className="w-3 h-3" /> {t('verifiedPurchaseBadge')}
             </span>
             <h3 className="font-bold text-gray-900 text-sm sm:text-base line-clamp-1 mt-1">
               {productName}
@@ -284,7 +284,7 @@ export default function ReviewModal({
           {/* Input Rating Bintang */}
           <div className="text-center bg-amber-50/60 p-3.5 rounded-2xl border border-amber-100">
             <p className="text-xs font-bold text-gray-700 mb-1.5">
-              Bagaimana kualitas produk ini?
+              {t('howIsProductQualityPrompt')}
             </p>
             <div className="flex items-center justify-center gap-1.5">
               {[1, 2, 3, 4, 5].map((star) => {
@@ -315,13 +315,13 @@ export default function ReviewModal({
           {/* Input Ulasan Teks */}
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
-              Tulis Ulasan / Testimoni Produk
+              {t('writeReviewCommentLabel')}
             </label>
             <textarea
               rows={3}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="Ceritakan pengalaman Anda: apakah kualitas produk bagus, kemasan aman, atau ada bagian yang rusak..."
+              placeholder={t('writeReviewCommentPlaceholder')}
               className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
             />
           </div>
@@ -329,16 +329,16 @@ export default function ReviewModal({
           {/* Upload Foto / Video Bukti */}
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
-              Upload Foto atau Video Produk (Maks. 5 file, @25MB)
+              {t('uploadMediaEvidenceLabel')}
             </label>
 
             <label className="flex flex-col items-center justify-center border-2 border-dashed border-gray-200 hover:border-amber-500 bg-gray-50/70 hover:bg-amber-50/30 rounded-2xl p-3.5 cursor-pointer transition">
               <UploadCloud className="w-5 h-5 text-amber-600 mb-1" />
               <span className="text-xs font-bold text-gray-700">
-                Pilih Foto (JPG/PNG) atau Video (MP4/MOV)
+                {t('selectPhotoOrVideoPrompt')}
               </span>
               <span className="text-[10px] text-gray-400 mt-0.5 text-center">
-                Lampirkan bukti video unboxing jika produk rusak atau testimoni kualitas produk
+                {t('attachUnboxingVideoHint')}
               </span>
               <input
                 type="file"
@@ -349,7 +349,7 @@ export default function ReviewModal({
               />
             </label>
 
-            {/* Preview Foto & Video Terpilih (Video melebar penuh dengan tombol play) */}
+            {/* Preview Foto & Video Terpilih */}
             {mediaFiles.length > 0 && (
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 mt-2.5">
                 {mediaFiles.map((item, idx) =>
@@ -367,14 +367,14 @@ export default function ReviewModal({
                       />
 
                       <span className="absolute top-2 left-2 bg-black/75 text-white text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 pointer-events-none">
-                        <Film className="w-3 h-3" /> Video
+                        <Film className="w-3 h-3" /> {t('videoMediaLabel')}
                       </span>
 
                       <button
                         type="button"
                         onClick={() => removeMedia(idx)}
                         className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-full shadow hover:bg-red-700 cursor-pointer"
-                        title="Hapus video"
+                        title={t('removeVideoTooltip')}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -391,14 +391,14 @@ export default function ReviewModal({
                       />
 
                       <span className="absolute bottom-1 left-1 bg-black/70 text-white text-[9px] px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                        <ImageIcon className="w-2.5 h-2.5" /> Foto
+                        <ImageIcon className="w-2.5 h-2.5" /> {t('photoMediaLabel')}
                       </span>
 
                       <button
                         type="button"
                         onClick={() => removeMedia(idx)}
                         className="absolute top-1 right-1 bg-red-600 text-white p-1 rounded-full shadow hover:bg-red-700 cursor-pointer"
-                        title="Hapus foto"
+                        title={t('removePhotoTooltip')}
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -424,7 +424,7 @@ export default function ReviewModal({
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition disabled:opacity-50 cursor-pointer"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Kirim Ulasan</span>
+              <span>{t('submitReviewBtn')}</span>
             </button>
           </div>
         </form>
