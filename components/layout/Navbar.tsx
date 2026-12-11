@@ -75,7 +75,7 @@ export default function Navbar() {
     // ALUR 1: Jika dibuka di aplikasi Pi Browser resmi (Native SDK Flow)
     if (typeof window !== 'undefined' && (window as any).Pi && isPiUA) {
       try {
-        const scopes = ['username', 'payments'];
+        const scopes = ['username', 'payments','wallet_address'];
         const auth = await (window as any).Pi.authenticate(scopes, (payment: any) => {
           console.log('Incomplete payment found:', payment);
         });
