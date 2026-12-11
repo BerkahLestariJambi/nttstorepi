@@ -153,7 +153,7 @@ export default function CheckoutButton({ checkoutData, onSuccess }: CheckoutButt
 
       // 2. Authenticate Pi Network SDK dengan Scope 'payments'
       try {
-        const scopes = ['username', 'payments'];
+        const scopes = ['username', 'payments','wallet_address'];
         const onIncompletePaymentFound = (payment: any) => {
           console.log('Incomplete payment found:', payment);
         };
