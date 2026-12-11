@@ -28,12 +28,22 @@ import {
   ExternalLink,
   RotateCcw,
   Wrench,
+  Percent,
+  Save,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { apiClient } from '@/lib/apiClient';
 import { useLanguage } from '@/context/LanguageContext';
 
-type AdminTab = 'overview' | 'users' | 'categories' | 'products' | 'orders' | 'finance' | 'payouts';
+type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'categories'
+  | 'products'
+  | 'orders'
+  | 'finance'
+  | 'payouts'
+  | 'fees';
 type UserRole = 'customer' | 'seller' | 'admin';
 
 interface AdminUser {
@@ -126,6 +136,19 @@ interface AdminA2uPayout {
   };
 }
 
+interface AdminFeeSetting {
+  id: number;
+  key: string;
+  name: string;
+  description?: string | null;
+  fee_type: 'percent' | 'fixed';
+  fee_value: number;
+  min_fee_pi: number;
+  max_fee_pi: number | null;
+  is_active: boolean;
+  updated_at?: string;
+}
+
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
 
 const DATE_LOCALES: Record<string, string> = {
@@ -160,6 +183,24 @@ export default function AdminDashboardPage() {
     total_revenue: 0,
   });
   const [payouts, setPayouts] = useState<AdminA2uPayout[]>([]);
+
+  // Fee Settings States
+  const [feeSettings, setFeeSettings] = useState<AdminFeeSetting[]>([]);
+  const [feeDrafts, setFeeDrafts] = useState<
+    Record<
+      string,
+      {
+        name: string;
+        description: string;
+        fee_type: 'percent' | 'fixed';
+        fee_value: string;
+        min_fee_pi: string;
+        max_fee_pi: string;
+        is_active: boolean;
+      }
+    >
+  >({});
+  const [savingFeeKey, setSavingFeeKey] = useState<string | null>(null);
 
   // Form State Tambah / Edit Kategori
   const [categoryName, setCategoryName] = useState('');
@@ -243,19 +284,56 @@ export default function AdminDashboardPage() {
     return t('roleCustomer');
   };
 
+  const syncFeeDrafts = (list: AdminFeeSetting[]) => {
+    const nextDrafts: Record<
+      string,
+      {
+        name: string;
+        description: string;
+        fee_type: 'percent' | 'fixed';
+        fee_value: string;
+        min_fee_pi: string;
+        max_fee_pi: string;
+        is_active: boolean;
+      }
+    > = {};
+
+    list.forEach((item) => {
+      nextDrafts[item.key] = {
+        name: item.name || '',
+        description: item.description || '',
+        fee_type: item.fee_type || 'percent',
+        fee_value: String(item.fee_value ?? 0),
+        min_fee_pi: String(item.min_fee_pi ?? 0),
+        max_fee_pi: item.max_fee_pi !== null && item.max_fee_pi !== undefined ? String(item.max_fee_pi) : '',
+        is_active: Boolean(item.is_active),
+      };
+    });
+
+    setFeeDrafts(nextDrafts);
+  };
+
   const fetchAllAdminData = async () => {
     setLoading(true);
     setFetchError(null);
     try {
-      const [usersJson, categoriesJson, productsJson, ordersJson, financeJson, payoutsJson]: any[] =
-        await Promise.all([
-          apiClient('/admin/users'),
-          apiClient('/admin/categories').catch(() => ({ success: false, data: [] })),
-          apiClient('/admin/products'),
-          apiClient('/admin/orders'),
-          apiClient('/admin/finance'),
-          apiClient('/pi/a2u/history').catch(() => ({ success: false, data: [] })),
-        ]);
+      const [
+        usersJson,
+        categoriesJson,
+        productsJson,
+        ordersJson,
+        financeJson,
+        payoutsJson,
+        feesJson,
+      ]: any[] = await Promise.all([
+        apiClient('/admin/users'),
+        apiClient('/admin/categories').catch(() => ({ success: false, data: [] })),
+        apiClient('/admin/products'),
+        apiClient('/admin/orders'),
+        apiClient('/admin/finance'),
+        apiClient('/pi/a2u/history').catch(() => ({ success: false, data: [] })),
+        apiClient('/fee-settings').catch(() => ({ success: false, data: [] })),
+      ]);
 
       if (usersJson?.success) setUsers(usersJson.data || []);
       else if (Array.isArray(usersJson)) setUsers(usersJson);
@@ -282,6 +360,12 @@ export default function AdminDashboardPage() {
 
       const payoutList = payoutsJson?.data?.data || payoutsJson?.data || [];
       setPayouts(Array.isArray(payoutList) ? payoutList : []);
+
+      const feeList = feesJson?.data || (Array.isArray(feesJson) ? feesJson : []);
+      if (Array.isArray(feeList)) {
+        setFeeSettings(feeList);
+        syncFeeDrafts(feeList);
+      }
     } catch (error: any) {
       console.error('Admin Dashboard fetch error:', error);
       setFetchError(error?.message || t('serverLoadErrorTitle'));
@@ -293,6 +377,87 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     fetchAllAdminData();
   }, []);
+
+  // --- HANDLER UPDATE FEE SETTING ---
+  const handleUpdateFeeDraft = (
+    key: string,
+    field:
+      | 'name'
+      | 'description'
+      | 'fee_type'
+      | 'fee_value'
+      | 'min_fee_pi'
+      | 'max_fee_pi'
+      | 'is_active',
+    value: string | boolean
+  ) => {
+    setFeeDrafts((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleSaveFeeSetting = async (key: string) => {
+    const draft = feeDrafts[key];
+    if (!draft) return;
+
+    const numericFeeValue = parseFloat(draft.fee_value);
+    if (isNaN(numericFeeValue) || numericFeeValue < 0) {
+      Swal.fire('Validation Error', 'Fee value must be 0 or greater.', 'warning');
+      return;
+    }
+
+    if (draft.fee_type === 'percent' && numericFeeValue > 100) {
+      Swal.fire('Validation Error', 'Percentage fee cannot exceed 100%.', 'warning');
+      return;
+    }
+
+    setSavingFeeKey(key);
+    try {
+      const payload = {
+        name: draft.name.trim() || key,
+        description: draft.description.trim() || null,
+        fee_type: draft.fee_type,
+        fee_value: numericFeeValue,
+        min_fee_pi: draft.min_fee_pi !== '' ? Math.max(0, parseFloat(draft.min_fee_pi) || 0) : 0,
+        max_fee_pi:
+          draft.max_fee_pi !== '' && parseFloat(draft.max_fee_pi) > 0
+            ? parseFloat(draft.max_fee_pi)
+            : null,
+        is_active: draft.is_active,
+      };
+
+      const json: any = await apiClient(`/admin/fee-settings/${key}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+
+      if (json && json.success === false) {
+        throw new Error(json.message || 'Failed to update fee setting.');
+      }
+
+      if (json?.data) {
+        setFeeSettings((prev) =>
+          prev.map((item) => (item.key === key ? { ...item, ...json.data } : item))
+        );
+      }
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Fee Setting Saved',
+        text: json?.message || 'Service fee settings have been updated successfully.',
+        timer: 1500,
+        showConfirmButton: false,
+      });
+    } catch (err: any) {
+      Swal.fire('Failed', err?.message || 'Failed to save fee setting.', 'error');
+    } finally {
+      setSavingFeeKey(null);
+    }
+  };
 
   // --- HANDLER RETRY DISBURSE & CLEANUP STUCK A2U ---
   const handleRetryDisburse = async (item: AdminA2uPayout) => {
@@ -669,6 +834,7 @@ export default function AdminDashboardPage() {
     { id: 'orders', label: t('adminTabOrders'), icon: <ShoppingBag className="w-4 h-4" />, badge: orders.length },
     { id: 'finance', label: t('adminTabFinance'), icon: <Coins className="w-4 h-4" /> },
     { id: 'payouts', label: t('adminTabA2uPayouts'), icon: <Wallet className="w-4 h-4" />, badge: payouts.length },
+    { id: 'fees', label: 'Fee Settings', icon: <Percent className="w-4 h-4" />, badge: feeSettings.length },
   ];
 
   return (
@@ -816,7 +982,7 @@ export default function AdminDashboardPage() {
                 </div>
 
                 {/* Pintasan Cepat */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-col justify-between gap-4">
                     <div>
                       <h3 className="font-bold text-gray-900 text-base">
@@ -863,6 +1029,23 @@ export default function AdminDashboardPage() {
                       className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition w-fit cursor-pointer"
                     >
                       {t('manageA2uPayoutsBtn')}
+                    </button>
+                  </div>
+
+                  <div className="bg-white rounded-3xl border border-indigo-100 shadow-sm p-6 flex flex-col justify-between gap-4">
+                    <div>
+                      <h3 className="font-bold text-gray-900 text-base">
+                        Service Fee Settings ({feeSettings.length})
+                      </h3>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Configure seller withdrawal commission and buyer cancellation fee deductions.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('fees')}
+                      className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition w-fit cursor-pointer"
+                    >
+                      Configure Fees
                     </button>
                   </div>
                 </div>
@@ -1730,6 +1913,195 @@ export default function AdminDashboardPage() {
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* ========================================================= */}
+            {/* TAB 8: FEE SETTINGS (SELLER WITHDRAW & BUYER CANCEL FEES) */}
+            {/* ========================================================= */}
+            {activeTab === 'fees' && (
+              <div className="space-y-4">
+                <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-gray-100">
+                    <div>
+                      <h2 className="font-bold text-gray-900 text-lg flex items-center gap-2">
+                        <Percent className="w-5 h-5 text-indigo-600" /> Marketplace Fee Settings
+                      </h2>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Configure dynamic service fees deducted during seller Pi withdrawals and buyer order cancellations.
+                      </p>
+                    </div>
+                  </div>
+
+                  {feeSettings.length === 0 ? (
+                    <div className="p-10 text-center text-gray-400 text-xs">
+                      No fee settings found in database. Make sure the <code>fee_settings</code> migration and seeder have been executed.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-5">
+                      {feeSettings.map((setting) => {
+                        const draft = feeDrafts[setting.key];
+                        if (!draft) return null;
+                        const isSaving = savingFeeKey === setting.key;
+
+                        return (
+                          <div
+                            key={setting.key}
+                            className="p-5 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-4 text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <span className="inline-block px-2.5 py-0.5 rounded-md font-mono text-[10px] font-bold bg-indigo-100 text-indigo-800 mb-1">
+                                  {setting.key}
+                                </span>
+                                <h3 className="font-extrabold text-gray-900 text-base">
+                                  {draft.name || setting.name}
+                                </h3>
+                              </div>
+
+                              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.is_active}
+                                  onChange={(e) =>
+                                    handleUpdateFeeDraft(setting.key, 'is_active', e.target.checked)
+                                  }
+                                  className="sr-only peer"
+                                />
+                                <div className="relative w-10 h-5 bg-gray-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                                <span className="text-[11px] font-bold text-gray-700">
+                                  {draft.is_active ? 'Active' : 'Disabled'}
+                                </span>
+                              </label>
+                            </div>
+
+                            <div>
+                              <label className="block font-bold text-gray-700 mb-1">
+                                Setting Label
+                              </label>
+                              <input
+                                type="text"
+                                value={draft.name}
+                                onChange={(e) =>
+                                  handleUpdateFeeDraft(setting.key, 'name', e.target.value)
+                                }
+                                className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block font-bold text-gray-700 mb-1">
+                                Description
+                              </label>
+                              <input
+                                type="text"
+                                value={draft.description}
+                                onChange={(e) =>
+                                  handleUpdateFeeDraft(setting.key, 'description', e.target.value)
+                                }
+                                placeholder="Optional fee description..."
+                                className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">
+                                  Fee Type
+                                </label>
+                                <select
+                                  value={draft.fee_type}
+                                  onChange={(e) =>
+                                    handleUpdateFeeDraft(
+                                      setting.key,
+                                      'fee_type',
+                                      e.target.value as 'percent' | 'fixed'
+                                    )
+                                  }
+                                  className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-xl font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                                >
+                                  <option value="percent">Percentage (%)</option>
+                                  <option value="fixed">Fixed Amount (π Pi)</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">
+                                  {draft.fee_type === 'percent'
+                                    ? 'Fee Rate (%)'
+                                    : 'Fixed Fee (π Pi)'}
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.0000001"
+                                  min="0"
+                                  max={draft.fee_type === 'percent' ? 100 : undefined}
+                                  value={draft.fee_value}
+                                  onChange={(e) =>
+                                    handleUpdateFeeDraft(setting.key, 'fee_value', e.target.value)
+                                  }
+                                  className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-xl font-bold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">
+                                  Minimum Fee (π Pi)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.0000001"
+                                  min="0"
+                                  value={draft.min_fee_pi}
+                                  onChange={(e) =>
+                                    handleUpdateFeeDraft(setting.key, 'min_fee_pi', e.target.value)
+                                  }
+                                  placeholder="0"
+                                  className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">
+                                  Maximum Fee Cap (π Pi)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.0000001"
+                                  min="0"
+                                  value={draft.max_fee_pi}
+                                  onChange={(e) =>
+                                    handleUpdateFeeDraft(setting.key, 'max_fee_pi', e.target.value)
+                                  }
+                                  placeholder="No limit"
+                                  className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="pt-2 flex justify-end">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleSaveFeeSetting(setting.key)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold transition cursor-pointer"
+                              >
+                                {isSaving ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Save className="w-4 h-4" />
+                                )}
+                                <span>{isSaving ? 'Saving...' : 'Save Fee Setting'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
