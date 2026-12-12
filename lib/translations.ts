@@ -542,7 +542,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     piOauthMode: 'Mode OAuth Pi Sign-in',
     connectedAs: 'Terhubung sebagai',
     redirecting: 'Mengalihkan...',
-    connectPiWallet: 'Hubungkan Pi Wallet',
+    connectPiWallet: 'Masuk',
     signInWithPi: 'Sign in with Pi',
     externalBrowserHint: 'Menggunakan Browser Luar? Klik Sign in with Pi untuk masuk.',
     logout: 'Keluar',
