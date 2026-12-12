@@ -1,5 +1,6 @@
 'use client';
 
+
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { orderService } from '@/services/orderService';
@@ -20,6 +21,9 @@ import {
   CornerDownRight,
   X,
   MessageSquare,
+  PackageCheck,
+  RotateCcw,
+  Timer,
 } from 'lucide-react';
 
 interface ReplyNode {
@@ -66,12 +70,26 @@ interface Order {
   user_id?: number;
   order_number: string;
   total_amount_pi: string;
-  status: 'pending' | 'processing' | 'paid' | 'completed' | 'cancelled';
+  status: 'pending' | 'processing' | 'paid' | 'shipped' | 'completed' | 'cancelled';
+  status_delivered_order?: string;
+  tracking_number?: string;
   recipient_name: string;
   phone_number: string;
   shipping_address: string;
   created_at: string;
+  updated_at?: string;
   items: OrderItem[];
+}
+
+interface FeeSettingItem {
+  id: number;
+  key: string;
+  name: string;
+  fee_type: 'percent' | 'fixed';
+  fee_value: number;
+  min_fee_pi: number;
+  max_fee_pi: number | null;
+  is_active: boolean;
 }
 
 const DATE_LOCALES: Record<string, string> = {
@@ -87,6 +105,13 @@ export default function BuyerOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // State setting potongan biaya pembatalan pembeli (buyer_cancel_fee)
+  const [cancelFeeSetting, setCancelFeeSetting] = useState<FeeSettingItem | null>(null);
+
+  // State loading tombol "Pesanan Diterima" & "Batalkan & Refund Pi" per Order ID
+  const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
 
   // State untuk Modal Review Produk + Upload Foto/Video
   const [reviewTarget, setReviewTarget] = useState<{
@@ -125,6 +150,11 @@ export default function BuyerOrdersPage() {
     return `${DOMAIN_BASE_URL}/public/products/${fileName}`;
   };
 
+  const formatCleanPi = (val: number): string => {
+    if (!Number.isFinite(val) || val <= 0) return '0';
+    return val.toFixed(7).replace(/\.?0+$/, '') || '0';
+  };
+
   const loadOrders = useCallback(() => {
     orderService
       .getBuyerOrders()
@@ -139,11 +169,56 @@ export default function BuyerOrdersPage() {
       .finally(() => setLoading(false));
   }, [t]);
 
+  const loadFeeSettings = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/fee-settings`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const json = await res.json();
+      if (res.ok && json.success && Array.isArray(json.data)) {
+        const found = json.data.find((item: FeeSettingItem) => item.key === 'buyer_cancel_fee');
+        setCancelFeeSetting(found || null);
+      }
+    } catch {
+      // Abaikan jika endpoint belum tersedia, default 0% fee
+    }
+  }, [API_BASE_URL]);
+
   useEffect(() => {
     loadOrders();
-  }, [loadOrders]);
+    loadFeeSettings();
+  }, [loadOrders, loadFeeSettings]);
 
-  // Deteksi username / user_id pembeli dari storage
+  // Hitung rincian refund bersih setelah potongan biaya pembatalan (jika ada)
+  const calculateRefundBreakdown = (grossPi: number) => {
+    if (!cancelFeeSetting || !cancelFeeSetting.is_active || Number(cancelFeeSetting.fee_value) <= 0) {
+      return { gross: grossPi, fee: 0, net: grossPi };
+    }
+
+    let rawFee =
+      cancelFeeSetting.fee_type === 'fixed'
+        ? Number(cancelFeeSetting.fee_value)
+        : grossPi * (Number(cancelFeeSetting.fee_value) / 100);
+
+    if (Number(cancelFeeSetting.min_fee_pi) > 0 && rawFee < Number(cancelFeeSetting.min_fee_pi)) {
+      rawFee = Number(cancelFeeSetting.min_fee_pi);
+    }
+
+    if (
+      cancelFeeSetting.max_fee_pi !== null &&
+      Number(cancelFeeSetting.max_fee_pi) > 0 &&
+      rawFee > Number(cancelFeeSetting.max_fee_pi)
+    ) {
+      rawFee = Number(cancelFeeSetting.max_fee_pi);
+    }
+
+    const fee = Number(Math.min(grossPi, Math.max(0, rawFee)).toFixed(7));
+    const net = Number(Math.max(0, grossPi - fee).toFixed(7));
+    return { gross: grossPi, fee, net };
+  };
+
+  // Deteksi username / user_id / token Sanctum pembeli dari localStorage
   const getBuyerSession = () => {
     if (typeof window === 'undefined') return {};
     const info: { id?: number; username?: string; pi_uid?: string; token?: string } = {};
@@ -170,6 +245,159 @@ export default function BuyerOrdersPage() {
       }
     }
     return info;
+  };
+
+  // Pastikan scope 'wallet_address' telah disetujui akun Pi pembeli untuk transaksi A2U Refund
+  const ensurePiWalletScope = async () => {
+    if (typeof window === 'undefined') return;
+    const piSdk = (window as any).Pi;
+    if (!piSdk || typeof piSdk.authenticate !== 'function') return;
+
+    await piSdk.authenticate(['username', 'payments', 'wallet_address'], () => {});
+  };
+
+  // Pembatalan Pesanan oleh Pembeli sebelum dikirim Seller -> Refund Otomatis A2U ke Wallet Pembeli
+  const handleCancelAndRefund = async (order: Order) => {
+    const isPaid = order.status === 'paid';
+    const grossAmount = parseFloat(String(order.total_amount_pi)) || 0;
+    const refundInfo = calculateRefundBreakdown(grossAmount);
+
+    const confirmResult = await Swal.fire({
+      title: isPaid ? t('cancelRefundConfirmTitle') : t('cancelOrderConfirmTitle'),
+      html: isPaid
+        ? `
+          <div style="text-align:left;font-size:13px;line-height:1.65;">
+            <p style="margin-bottom:8px;">${t('cancelRefundConfirmText')} (<strong>#${order.order_number || order.id}</strong>)</p>
+            <div><strong>Order Paid:</strong> π ${formatCleanPi(refundInfo.gross)}</div>
+            ${
+              refundInfo.fee > 0
+                ? `<div><strong>Cancellation Fee:</strong> -π ${formatCleanPi(refundInfo.fee)}</div>`
+                : ''
+            }
+            <div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;color:#059669;font-size:14px;">
+              <strong>Net Refund to Pi Wallet:</strong> π ${formatCleanPi(refundInfo.net)}
+            </div>
+          </div>
+        `
+        : `${t('cancelUnpaidConfirmText')} (#${order.order_number || order.id})`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: isPaid ? t('yesCancelRefundBtn') : t('yesCancelOrderBtn'),
+      cancelButtonText: t('keepOrderBtn'),
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setCancellingOrderId(order.id);
+    try {
+      // Minta izin scope 'wallet_address' di Pi Browser sebelum server Pi membuat transaksi A2U refund
+      if (isPaid) {
+        try {
+          await ensurePiWalletScope();
+        } catch {
+          throw new Error(
+            'Wallet address permission (wallet_address scope) in Pi Browser is required so your Pi refund can be sent to your wallet.'
+          );
+        }
+      }
+
+      const session = getBuyerSession();
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (session.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/orders/${order.id}/cancel-refund`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || t('cancelOrderFailedText'));
+      }
+
+      await Swal.fire({
+        title: t('orderCancelledSuccessTitle'),
+        text:
+          json.message ||
+          (isPaid ? t('orderCancelledRefundSuccessText') : t('orderCancelledSuccessTitle')),
+        icon: 'success',
+        confirmButtonColor: '#059669',
+      });
+
+      loadOrders();
+    } catch (err: any) {
+      Swal.fire(
+        t('cancelOrderFailedTitle'),
+        err?.message || t('cancelOrderFailedText'),
+        'error'
+      );
+    } finally {
+      setCancellingOrderId(null);
+    }
+  };
+
+  // Konfirmasi Pesanan Diterima -> Dana Kotor Masuk ke Saldo Toko Seller (Withdraw dilakukan terpisah oleh Seller)
+  const handleConfirmDelivered = async (order: Order) => {
+    const confirmResult = await Swal.fire({
+      title: t('confirmReceivedTitle'),
+      text: `${t('confirmReceivedText')} (#${order.order_number || order.id})`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#059669',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: t('yesOrderReceivedBtn'),
+      cancelButtonText: t('cancel'),
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setConfirmingOrderId(order.id);
+    try {
+      const session = getBuyerSession();
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (session.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/orders/${order.id}/delivered`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || t('confirmReceivedFailedText'));
+      }
+
+      await Swal.fire({
+        title: t('orderCompletedSuccessTitle'),
+        text: json.message || t('orderCompletedReviewHint'),
+        icon: 'success',
+        confirmButtonColor: '#059669',
+      });
+
+      loadOrders();
+    } catch (err: any) {
+      Swal.fire(
+        t('failedTitle'),
+        err?.message || t('confirmReceivedFailedText'),
+        'error'
+      );
+    } finally {
+      setConfirmingOrderId(null);
+    }
   };
 
   const handleSendReplyToSeller = async (e: React.FormEvent) => {
@@ -202,14 +430,14 @@ export default function BuyerOrdersPage() {
 
       const json = await res.json();
       if (!res.ok || json.success === false) {
-        throw new Error(json.message || 'Gagal mengirim balasan.');
+        throw new Error(json.message || t('replyFailedText'));
       }
 
       setReplyText('');
       setReplyBox(null);
       loadOrders();
     } catch (err: any) {
-      Swal.fire('Gagal', err?.message || 'Tidak dapat mengirim balasan.', 'error');
+      Swal.fire(t('failedTitle'), err?.message || t('replyFailedText'), 'error');
     } finally {
       setSubmittingReply(false);
     }
@@ -223,7 +451,7 @@ export default function BuyerOrdersPage() {
     depth = 1
   ) => {
     return nodes.map((node) => {
-      const authorName = node.user?.name || node.user?.username || 'Pengguna';
+      const authorName = node.user?.name || node.user?.username || t('colUser');
       const isSeller = Boolean(node.is_seller);
 
       return (
@@ -246,15 +474,18 @@ export default function BuyerOrdersPage() {
                 <span className="font-bold text-gray-900">{authorName}</span>
                 {isSeller && (
                   <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-purple-800 bg-purple-100 px-1.5 py-0.5 rounded-full">
-                    <Store className="w-2.5 h-2.5" /> Penjual
+                    <Store className="w-2.5 h-2.5" /> {t('sellerBadgeLabel')}
                   </span>
                 )}
               </div>
               <span className="text-[10px] text-gray-400">
-                {new Date(node.created_at).toLocaleDateString('id-ID', {
-                  day: 'numeric',
-                  month: 'short',
-                })}
+                {new Date(node.created_at).toLocaleDateString(
+                  DATE_LOCALES[language] || 'en-US',
+                  {
+                    day: 'numeric',
+                    month: 'short',
+                  }
+                )}
               </span>
             </div>
 
@@ -274,7 +505,7 @@ export default function BuyerOrdersPage() {
                 }}
                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 hover:text-purple-900 pt-0.5 cursor-pointer"
               >
-                <Reply className="w-3 h-3" /> Balas
+                <Reply className="w-3 h-3" /> {t('replyBtn')}
               </button>
             )}
           </div>
@@ -286,7 +517,7 @@ export default function BuyerOrdersPage() {
                 autoFocus
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                placeholder={`Balas ${replyBox.targetName}...`}
+                placeholder={`${t('replyToTargetPlaceholder')} ${replyBox.targetName}...`}
                 className="flex-1 px-2.5 py-1.5 bg-white border border-purple-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
               <button
@@ -334,6 +565,7 @@ export default function BuyerOrdersPage() {
           </span>
         );
       case 'processing':
+      case 'shipped':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-semibold bg-blue-50 text-blue-600 px-3 py-1 rounded-full">
             {t('processingOrderStatus')}
@@ -392,6 +624,27 @@ export default function BuyerOrdersPage() {
       ) : (
         <div className="space-y-4">
           {orders.map((order) => {
+            const hasValidTracking =
+              Boolean(order.tracking_number) &&
+              String(order.tracking_number).toUpperCase() !== 'PROSES';
+
+            const isShippingStarted =
+              order.status === 'processing' ||
+              order.status === 'shipped' ||
+              order.status_delivered_order === 'shipping' ||
+              order.status_delivered_order === 'delivered' ||
+              hasValidTracking;
+
+            // Pembeli boleh membatalkan selama status pending, atau sudah paid TAPI seller belum memproses pengiriman
+            const canCancelOrder =
+              order.status === 'pending' || (order.status === 'paid' && !isShippingStarted);
+
+            // Tombol Pesanan Diterima muncul jika pesanan sudah dibayar atau sedang dikirim
+            const canConfirmDelivered =
+              order.status === 'paid' ||
+              order.status === 'processing' ||
+              order.status === 'shipped';
+
             const canReviewOrder = order.status === 'paid' || order.status === 'completed';
 
             return (
@@ -440,7 +693,7 @@ export default function BuyerOrdersPage() {
                             {itemImgUrl ? (
                               <img
                                 src={itemImgUrl}
-                                alt={item.product?.name || 'Produk'}
+                                alt={item.product?.name || t('productFallbackLabel')}
                                 className="w-11 h-11 rounded-xl object-cover border border-gray-100 shrink-0"
                               />
                             ) : (
@@ -466,7 +719,7 @@ export default function BuyerOrdersPage() {
                             <div className="self-end sm:self-center">
                               {alreadyReviewed ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-100">
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Sudah Diulas
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> {t('alreadyReviewedBadge')}
                                 </span>
                               ) : (
                                 <button
@@ -484,7 +737,7 @@ export default function BuyerOrdersPage() {
                                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                                 >
                                   <Star className="w-3.5 h-3.5 fill-white" />
-                                  <span>Beri Ulasan + Foto/Video</span>
+                                  <span>{t('writeReviewMediaBtn')}</span>
                                 </button>
                               )}
                             </div>
@@ -497,7 +750,7 @@ export default function BuyerOrdersPage() {
                             <div className="flex items-center justify-between">
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-800">
                                 <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
-                                Ulasan Anda ({reviewObj.rating} ★)
+                                {t('yourReviewLabel')} ({reviewObj.rating} ★)
                               </span>
                               <button
                                 type="button"
@@ -505,14 +758,14 @@ export default function BuyerOrdersPage() {
                                   setReplyBox({
                                     reviewId: reviewObj.id,
                                     parentId: null,
-                                    targetName: 'Diskusi Ulasan',
+                                    targetName: t('yourReviewLabel'),
                                     buyerUserId,
                                   });
                                   setReplyText('');
                                 }}
                                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
                               >
-                                <Reply className="w-3 h-3" /> Tambah Balasan
+                                <Reply className="w-3 h-3" /> {t('addReplyBtn')}
                               </button>
                             </div>
 
@@ -531,7 +784,7 @@ export default function BuyerOrdersPage() {
                                   autoFocus
                                   value={replyText}
                                   onChange={(e) => setReplyText(e.target.value)}
-                                  placeholder="Tulis balasan lanjutan ke penjual..."
+                                  placeholder={t('writeFollowUpReplyPlaceholder')}
                                   className="flex-1 px-2.5 py-1.5 bg-white border border-purple-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                                 />
                                 <button
@@ -576,13 +829,102 @@ export default function BuyerOrdersPage() {
                     <strong className="text-gray-800">{t('addressLabel')}:</strong>{' '}
                     {order.shipping_address}
                   </p>
+                  {order.tracking_number && (
+                    <p>
+                      <strong className="text-gray-800">{t('trackingNumberLabel')}:</strong>{' '}
+                      <span className="font-mono font-semibold text-gray-900">
+                        {order.tracking_number}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
-                <div className="flex justify-between items-center pt-2 text-sm">
-                  <span className="font-bold text-gray-700">{t('totalTransactionLabel')}</span>
-                  <span className="text-base font-extrabold text-amber-600">
-                    π {order.total_amount_pi}
-                  </span>
+                {/* Info Otomatis 3 Hari untuk pesanan yang sudah masuk tahap pengiriman */}
+                {isShippingStarted &&
+                  order.status !== 'completed' &&
+                  order.status !== 'cancelled' && (
+                    <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-2xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-700">
+                      <Timer className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                      <span>{t('autoComplete3DaysNotice')}</span>
+                    </div>
+                  )}
+
+                {/* Footer Total Transaksi & Tombol Aksi Pembeli */}
+                <div className="flex flex-wrap justify-between items-center gap-3 pt-2 text-sm">
+                  <div>
+                    <span className="text-xs text-gray-500 block">
+                      {t('totalTransactionLabel')}
+                    </span>
+                    <span className="text-base font-extrabold text-amber-600">
+                      π {order.total_amount_pi}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Tombol Batalkan & Refund Pi (hanya muncul sebelum seller kirim barang) */}
+                    {canCancelOrder && (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelAndRefund(order)}
+                        disabled={
+                          cancellingOrderId === order.id || confirmingOrderId === order.id
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 disabled:opacity-60 text-xs font-bold transition cursor-pointer"
+                      >
+                        {cancellingOrderId === order.id ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{t('processingRefundBtn')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>
+                              {order.status === 'paid'
+                                ? t('cancelAndRefundPiBtn')
+                                : t('cancelUnpaidOrderBtn')}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {/* Tombol Konfirmasi Pesanan Diterima (kredit saldo kotor ke toko seller) */}
+                    {canConfirmDelivered && (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDelivered(order)}
+                        disabled={
+                          confirmingOrderId === order.id || cancellingOrderId === order.id
+                        }
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                      >
+                        {confirmingOrderId === order.id ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{t('processingBtn') || 'Processing...'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <PackageCheck className="w-4 h-4" />
+                            <span>{t('confirmOrderReceivedBtn')}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {order.status === 'completed' && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-2xl border border-emerald-100">
+                        <PackageCheck className="w-4 h-4" /> {t('orderCompletedBadge')}
+                      </span>
+                    )}
+
+                    {order.status === 'cancelled' && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600 bg-red-50 px-3.5 py-2 rounded-2xl border border-red-100">
+                        <X className="w-4 h-4" /> {t('orderCancelledRefundedBadge')}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );
