@@ -2355,4 +2355,3 @@ export default function AdminDashboardPage() {
     </div>
   );
 }
-```[cite: 4]
