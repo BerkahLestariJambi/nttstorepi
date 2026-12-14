@@ -1,8 +1,9 @@
+
 'use client';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { productService } from '@/services/productService';
 import { useCart } from '@/context/CartContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -150,6 +151,10 @@ function extractProductsPayload(payload: any): {
 
 export default function ProductGrid() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedSellerIdParam = searchParams.get('seller_id');
+  const selectedSellerId = selectedSellerIdParam ? Number(selectedSellerIdParam) : null;
+
   const { addToCart: addToLocalCart } = useCart();
   const { t, language } = useLanguage();
 
@@ -188,12 +193,17 @@ export default function ProductGrid() {
       try {
         // 1. Panggil lewat productService terlebih dahulu (dengan parameter all/per_page besar jika didukung)
         let firstPayload: any = null;
+        const queryParams: Record<string, any> = {
+          per_page: 1000,
+          limit: 1000,
+          all: 1,
+        };
+        if (selectedSellerId) {
+          queryParams.seller_id = selectedSellerId;
+        }
+
         try {
-          firstPayload = await (productService as any).getProducts({
-            per_page: 1000,
-            limit: 1000,
-            all: 1,
-          });
+          firstPayload = await (productService as any).getProducts(queryParams);
         } catch {
           firstPayload = await productService.getProducts();
         }
@@ -210,10 +220,11 @@ export default function ProductGrid() {
         // 2. Jika backend menggunakan pagination (lastPage > 1), ambil seluruh sisa halaman secara otomatis
         if (firstParsed.lastPage > 1) {
           const pagePromises: Promise<any>[] = [];
+          const sellerQuery = selectedSellerId ? `&seller_id=${selectedSellerId}` : '';
 
           for (let page = 2; page <= firstParsed.lastPage; page++) {
             pagePromises.push(
-              fetch(`${API_BASE_URL}/products?page=${page}&per_page=1000`, {
+              fetch(`${API_BASE_URL}/products?page=${page}&per_page=1000${sellerQuery}`, {
                 headers: { Accept: 'application/json' },
               })
                 .then((r) => r.json())
@@ -252,7 +263,7 @@ export default function ProductGrid() {
     return () => {
       isMounted = false;
     };
-  }, [API_BASE_URL, t]);
+  }, [API_BASE_URL, selectedSellerId, t]);
 
   // Ambil daftar sesi LIVE aktif agar produk yang dipilih/disematkan langsung menampilkan badge & tombol LIVE
   useEffect(() => {
@@ -467,64 +478,46 @@ export default function ProductGrid() {
       Swal.fire(t('outOfStockTitle'), t('outOfStockMessage'), 'warning');
       return;
     }
+  // Filter produk berdasarkan toko jika parameter ?seller_id=... aktif di URL
+  const visibleProducts = selectedSellerId
+    ? products.filter((product) => {
+        const prodSellerId = product.seller_id ?? product.seller?.id;
+        return Number(prodSellerId) === Number(selectedSellerId);
+      })
+    : products;
 
-    setBuyingId(product.id);
-    try {
-      await addToLocalCart(
-        {
-          id: String(product.id),
-          product_id: product.id,
-          name: product.name,
-          category: t('generalCategory'),
-          priceIdr: 0,
-          pricePi: numericPrice,
-          image: product.image_url,
-          image_url: product.image_url,
-          description: product.description,
-          stock: remainingStock,
-          sisa_stock: remainingStock,
-          rating: Number(product.reviews_avg_rating ?? 5) || 5,
-        },
-        1
-      );
-
-      router.push('/cart');
-    } catch (err: any) {
-      console.error('Gagal memproses Beli Langsung:', err);
-      Swal.fire(t('failedTitle'), t('buyNowError'), 'error');
-    } finally {
-      setBuyingId(null);
-    }
-  };
-
-  if (loading) {
+  if (visibleProducts.length === 0) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-        {[1, 2, 3, 4].map((n) => (
-          <div key={n} className="bg-gray-100 animate-pulse h-72 rounded-2xl"></div>
-        ))}
+      <div className="space-y-4">
+        {selectedSellerId && (
+          <div className="flex items-center justify-between gap-3 bg-purple-50 border border-purple-100 px-4 py-3 rounded-2xl">
+            <div className="flex items-center gap-2 text-xs font-bold text-purple-900">
+              <Store className="w-4 h-4 text-purple-600" />
+              <span>Filter Toko #{selectedSellerId}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-white px-3 py-1.5 rounded-xl border border-amber-200 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>{t('showAllProducts') || 'Tampilkan Semua'}</span>
+            </button>
+          </div>
+        )}
+        <div className="p-8 text-center text-gray-500 bg-gray-50 rounded-2xl">
+          {t('noProductsFound')}
+        </div>
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="p-4 bg-red-50 text-red-600 rounded-xl text-center text-sm font-medium">
-        {error}
-      </div>
-    );
-  }
-
-  if (products.length === 0) {
-    return (
-      <div className="p-8 text-center text-gray-500 bg-gray-50 rounded-2xl">
-        {t('noProductsFound')}
-      </div>
-    );
-  }
+  const activeStoreName = selectedSellerId
+    ? visibleProducts[0]?.seller?.store_name || `Toko #${selectedSellerId}`
+    : null;
 
   // Produk yang sedang LIVE ditampilkan paling atas
-  const sortedProducts = [...products].sort((a, b) => {
+  const sortedProducts = [...visibleProducts].sort((a, b) => {
     const aLive = getLiveForProduct(a) ? 1 : 0;
     const bLive = getLiveForProduct(b) ? 1 : 0;
     return bLive - aLive;
@@ -532,6 +525,25 @@ export default function ProductGrid() {
 
   return (
     <>
+      {selectedSellerId && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-purple-50/90 border border-purple-100 px-4 py-3 rounded-2xl">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-purple-900">
+            <Store className="w-4 h-4 text-purple-600 shrink-0" />
+            <span>
+              {activeStoreName} ({visibleProducts.length} {t('navProducts')})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 hover:text-amber-800 bg-white px-3 py-1.5 rounded-xl border border-amber-200 shadow-2xs transition cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>{t('showAllProducts') || 'Tampilkan Semua Produk'}</span>
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
         {sortedProducts.map((product) => {
           const imgUrl = getFullImageUrl(product.image_url);
@@ -614,7 +626,281 @@ export default function ProductGrid() {
                           key={star}
                           className={`w-3.5 h-3.5 ${
                             filled
-              ll)}
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-gray-200 fill-gray-200'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <span className="text-[11px] font-bold text-gray-700">
+                    {reviewCount > 0 ? avgRating.toFixed(1) : '0.0'}
+                  </span>
+                  <span className="text-[11px] text-amber-700 font-semibold underline decoration-amber-300 group-hover:text-amber-800">
+                    ({reviewCount} {t('reviewsCountSuffix')})
+                  </span>
+                </button>
+
+                {/* Baris Sisa Stock & Terjual (Sold) */}
+                <div className="flex items-center justify-between text-[11px] mt-1.5 pt-2 border-t border-dashed border-gray-100">
+                  <span
+                    className={`font-semibold ${
+                      isOutOfStock
+                        ? 'text-red-600'
+                        : remainingStock <= 5
+                        ? 'text-amber-600'
+                        : 'text-emerald-600'
+                    }`}
+                  >
+                    {t('remainingStockLabel')}: <strong>{remainingStock}</strong>
+                  </span>
+                  <span className="text-gray-500 font-medium">
+                    {t('sold')}: <strong className="text-gray-800">{sold}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-3 pt-2.5 border-t border-gray-100 flex flex-col gap-2">
+                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                  <div className="inline-flex items-baseline gap-1">
+                    <span className="text-xs font-bold text-amber-600">π</span>
+                    <span className="text-sm font-extrabold text-amber-600 break-all">
+                      {activeFormatted}
+                    </span>
+                  </div>
+                  {hasActivePromo && (
+                    <span className="text-[11px] text-gray-400 line-through break-all">
+                      π {originalFormatted}
+                    </span>
+                  )}
+                </div>
+
+                {/* Tombol Tonton Live langsung muncul pada produk yang sedang dipilih penjual */}
+                {liveSession && (
+                  <Link
+                    href={`/live/${liveSession.room_name}`}
+                    className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs transition"
+                  >
+                    <Radio className="w-3.5 h-3.5 animate-pulse" />
+                    <span>{t('watchLiveNowBtn')}</span>
+                  </Link>
+                )}
+
+                <div className="flex items-center justify-between gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={isAddingThis || isBuyingThis || isOutOfStock}
+                    onClick={() => handleOpenQtyModal(product)}
+                    title={t('addToCart')}
+                    className="bg-amber-100 hover:bg-amber-200 text-amber-800 p-2 rounded-xl transition flex items-center justify-center disabled:opacity-50 cursor-pointer"
+                  >
+                    {isAddingThis ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-amber-700" />
+                    ) : (
+                      <ShoppingCart className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <Link
+                    href={`/products/${product.slug}`}
+                    className="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold px-2.5 py-2 rounded-xl transition text-center flex-1"
+                  >
+                    {t('viewDetails')}
+                  </Link>
+
+                  <button
+                    type="button"
+                    disabled={isBuyingThis || isAddingThis || isOutOfStock}
+                    onClick={() => handleBuyNow(product)}
+                    className="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-2 rounded-xl transition flex items-center justify-center gap-1 shadow-sm disabled:opacity-50 flex-1 cursor-pointer"
+                  >
+                    {isBuyingThis ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                    )}
+                    <span>{t('buyShort')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal Lihat Ulasan Langsung dari Kartu Produk */}
+      {reviewModalProduct && (
+        <div
+          onClick={() => setReviewModalProduct(null)}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 pb-20 sm:pb-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-lg w-full max-h-[82vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden"
+          >
+            {/* Header Modal Ulasan */}
+            <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {getFullImageUrl(reviewModalProduct.image_url) && (
+                  <img
+                    src={getFullImageUrl(reviewModalProduct.image_url)}
+                    alt={reviewModalProduct.name}
+                    className="w-11 h-11 rounded-xl object-cover border border-gray-100 shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <h4 className="text-sm font-extrabold text-gray-900 truncate">
+                    {t('reviewsModalPrefix')}: {reviewModalProduct.name}
+                  </h4>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span className="text-xs font-bold text-gray-800">
+                      {reviewsStats.total > 0 ? reviewsStats.avg.toFixed(1) : '0.0'}
+                    </span>
+                    <span className="text-[11px] text-gray-400">
+                      • {reviewsStats.total} {t('buyerReviewsCountSuffix')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewModalProduct(null)}
+                className="p-2 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Isi Daftar Ulasan */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+              {loadingReviews ? (
+                <div className="py-10 flex flex-col items-center justify-center text-gray-400 gap-2">
+                  <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
+                  <span className="text-xs">{t('loadingBuyerReviews')}</span>
+                </div>
+              ) : reviewsList.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <MessageSquare className="w-10 h-10 text-gray-200 mx-auto" />
+                  <p className="text-xs font-semibold text-gray-600">
+                    {t('noReviewsForProductYet')}
+                  </p>
+                  <p className="text-[11px] text-gray-400">
+                    {t('beFirstReviewerHint')}
+                  </p>
+                </div>
+              ) : (
+                reviewsList.map((rev) => {
+                  const reviewerName = rev.user?.name || rev.user?.username || t('piBuyerDefaultName');
+                  return (
+                    <div
+                      key={rev.id}
+                      className="p-3.5 rounded-2xl bg-gray-50/80 border border-gray-100 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-bold text-gray-900">{reviewerName}</span>
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> {t('verifiedShortBadge')}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-gray-400">
+                          {new Date(rev.created_at).toLocaleDateString(
+                            DATE_LOCALES[language] || 'en-US',
+                            {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            }
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${
+                              rev.rating >= s
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-gray-200 fill-gray-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+
+                      {rev.comment && (
+                        <p className="text-xs text-gray-700 leading-relaxed">{rev.comment}</p>
+                      )}
+
+                      {/* Foto / Video Bukti Ulasan */}
+                      {Array.isArray(rev.media) && rev.media.length > 0 && (
+                        <div className="flex items-center gap-2 overflow-x-auto pt-1">
+                          {rev.media.map((m, idx) => {
+                            const mediaSrc = getReviewMediaUrl(m.url);
+                            return m.type === 'video' ? (
+                              <video
+                                key={idx}
+                                src={mediaSrc}
+                                controls
+                                className="w-20 h-20 rounded-xl object-cover border border-gray-200 bg-black shrink-0"
+                              />
+                            ) : (
+                              <a
+                                key={idx}
+                                href={mediaSrc}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="shrink-0"
+                              >
+                                <img
+                                  src={mediaSrc}
+                                  alt={t('reviewEvidenceAlt')}
+                                  className="w-20 h-20 rounded-xl object-cover border border-gray-200"
+                                />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Balasan Penjual jika ada */}
+                      {(rev.seller_reply || (rev.replies && rev.replies.length > 0)) && (
+                        <div className="mt-2 pl-2.5 border-l-2 border-purple-300 space-y-1.5">
+                          {rev.replies && rev.replies.length > 0 ? (
+                            rev.replies.map((rep) => (
+                              <div
+                                key={rep.id}
+                                className="p-2 rounded-xl bg-purple-50/70 border border-purple-100 text-[11px]"
+                              >
+                                <span className="font-bold text-purple-900 inline-flex items-center gap-1">
+                                  {rep.is_seller && <Store className="w-3 h-3" />}
+                                  {rep.user?.name || rep.user?.username || t('sellerBadgeLabel')}:
+                                </span>{' '}
+                                <span className="text-gray-700">{rep.comment}</span>
+                              </div>
+                            ))
+                          ) : (
+                            <div className="p-2 rounded-xl bg-purple-50/70 border border-purple-100 text-[11px]">
+                              <span className="font-bold text-purple-900 inline-flex items-center gap-1">
+                                <Store className="w-3 h-3" /> {t('sellerResponseLabel')}:
+                              </span>{' '}
+                              <span className="text-gray-700">{rev.seller_reply}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Footer Modal Ulasan */}
+            <div className="p-3.5 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setReviewModalProduct(null)}
                 className="px-4 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
               >
                 {t('closeBtn')}
