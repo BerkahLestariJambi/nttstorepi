@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { getEffectivePricePi } from '@/services/productService';
 import { useLanguage } from '@/context/LanguageContext';
+import FlashSaleBanner from '@/components/FlashSaleBanner';
 import { Sparkles, Zap, ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
 
 interface HeroProductShowcaseProps {
@@ -39,7 +40,7 @@ export default function HeroProductShowcase({
     process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
   const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
-  // Ekstrak dan normalisasi URL foto utama produk ke /public/storage/products/{nama_file}
+  // Ekstrak dan normalisasi URL foto utama produk ke /public/storage/products/{nama_file} (fallback ke /public/products)
   const resolveProductImageUrl = (product: any, legacyFolder = false): string => {
     if (!product) return '';
     const candidates: string[] = [];
@@ -66,7 +67,6 @@ export default function HeroProductShowcase({
 
     const clean = chosenRaw.trim().replace(/\\/g, '/');
 
-    // Jika URL berasal dari domain eksternal (bukan nttstorepi.mejatika.com / localhost), gunakan apa adanya
     if (
       (clean.startsWith('http://') || clean.startsWith('https://')) &&
       !clean.includes('nttstorepi.mejatika.com') &&
@@ -79,7 +79,7 @@ export default function HeroProductShowcase({
     const fileName = clean.split('?')[0].split('/').filter(Boolean).pop();
     if (!fileName) return '';
 
-    const folder = legacyFolder ? 'public/products' : 'public/products';
+    const folder = legacyFolder ? 'public/products' : 'public/storage/products';
     return `${DOMAIN_BASE_URL}/${folder}/${fileName}`;
   };
 
@@ -259,8 +259,8 @@ export default function HeroProductShowcase({
         </div>
       )}
 
-      {/* Bagian Atas: Progress Bar Story */}
-      <div className="relative z-20 px-4 sm:px-6 pt-3.5">
+      {/* Bagian Atas: Progress Bar Story + Lencana FlashSaleBanner Statis di Dalam Hero */}
+      <div className="relative z-20 px-4 sm:px-6 pt-3.5 flex flex-col gap-3">
         {shuffledProducts.length > 1 && (
           <div className="flex items-center gap-1.5">
             {shuffledProducts.map((p, idx) => (
@@ -284,6 +284,11 @@ export default function HeroProductShowcase({
             ))}
           </div>
         )}
+
+        {/* FlashSaleBanner Statis Tersemat di Pojok Kanan Atas Hero */}
+        <div className="flex justify-end">
+          <FlashSaleBanner initialProducts={products} embedded />
+        </div>
       </div>
 
       {/* Bagian Bawah: Info Produk Aktif & Tombol Navigasi Slide */}
