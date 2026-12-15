@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -478,6 +477,54 @@ export default function ProductGrid() {
       Swal.fire(t('outOfStockTitle'), t('outOfStockMessage'), 'warning');
       return;
     }
+
+    setBuyingId(product.id);
+    try {
+      await addToLocalCart(
+        {
+          id: String(product.id),
+          product_id: product.id,
+          name: product.name,
+          category: t('generalCategory'),
+          priceIdr: 0,
+          pricePi: numericPrice,
+          image: product.image_url,
+          image_url: product.image_url,
+          description: product.description,
+          stock: remainingStock,
+          sisa_stock: remainingStock,
+          rating: Number(product.reviews_avg_rating ?? 5) || 5,
+        },
+        1
+      );
+
+      router.push('/cart');
+    } catch (err: any) {
+      console.error('Gagal memproses Beli Langsung:', err);
+      Swal.fire(t('failedTitle'), t('buyNowError'), 'error');
+    } finally {
+      setBuyingId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+        {[1, 2, 3, 4].map((n) => (
+          <div key={n} className="bg-gray-100 animate-pulse h-72 rounded-2xl"></div>
+        ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 bg-red-50 text-red-600 rounded-xl text-center text-sm font-medium">
+        {error}
+      </div>
+    );
+  }
+
   // Filter produk berdasarkan toko jika parameter ?seller_id=... aktif di URL
   const visibleProducts = selectedSellerId
     ? products.filter((product) => {
