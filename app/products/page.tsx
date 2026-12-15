@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { productService, getEffectivePricePi } from '@/services/productService';
+import { getEffectivePricePi } from '@/services/productService';
 import { cartService } from '@/services/cartService';
 import { useCart } from '@/context/CartContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -124,9 +124,17 @@ export default function ProductsPage() {
   };
 
   useEffect(() => {
-    // 1. Ambil daftar produk publik
-    productService
-      .getProducts()
+    setLoading(true);
+    setError(null);
+
+    // 1. Ambil seluruh daftar produk publik (gunakan per_page=500 agar semua produk tampil saat pilih ALL)
+    fetch(`${API_BASE_URL}/products?per_page=500`, {
+      headers: { Accept: 'application/json' },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then((res: any) => {
         const productList = res?.data?.data || res?.data || res;
         setProducts(Array.isArray(productList) ? productList : []);
@@ -335,7 +343,7 @@ export default function ProductsPage() {
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
-              {t('allCategories')}
+              {t('allCategories')} ({products.length})
             </button>
             {categories.map((cat) => (
               <button
