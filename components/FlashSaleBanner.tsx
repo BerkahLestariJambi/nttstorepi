@@ -53,7 +53,7 @@ const isVideoPath = (url: string): boolean => {
 export default function FlashSaleBanner({
   initialProducts,
   logoUrl = 'https://nttstorepi.mejatika.com/public/storage/products/7ldSzGcQPdUz4HXTKpXuIZ1XwnQ4BwcQiKMZ8acV.jpg',
-  embedded = true,
+  embedded = false,
 }: FlashSaleBannerProps) {
   const { t } = useLanguage();
 
@@ -127,6 +127,8 @@ export default function FlashSaleBanner({
   }, [logoUrl]);
 
   useEffect(() => {
+    if (!embedded) return;
+
     if (initialProducts && initialProducts.length > 0) {
       setProducts(initialProducts);
       setLoading(false);
@@ -151,7 +153,7 @@ export default function FlashSaleBanner({
     };
 
     fetchFlashSales();
-  }, [initialProducts]);
+  }, [initialProducts, embedded]);
 
   const activeProducts = products.filter((p) => {
     const orig = Number(p.price_pi || 0);
@@ -177,7 +179,7 @@ export default function FlashSaleBanner({
   })();
 
   useEffect(() => {
-    if (activeProducts.length === 0) return;
+    if (!embedded || activeProducts.length === 0) return;
 
     const updateCountdown = () => {
       const diff = targetEndTimestamp - Date.now();
@@ -200,7 +202,7 @@ export default function FlashSaleBanner({
     updateCountdown();
     const interval = setInterval(updateCountdown, 1000);
     return () => clearInterval(interval);
-  }, [targetEndTimestamp, activeProducts.length]);
+  }, [targetEndTimestamp, activeProducts.length, embedded]);
 
   const handleQuickAdd = async (e: React.MouseEvent, productId: number) => {
     e.preventDefault();
@@ -219,7 +221,8 @@ export default function FlashSaleBanner({
     }
   };
 
-  if (loading || activeProducts.length === 0) return null;
+  // Hanya tampil jika dipanggil secara eksplisit dengan prop `embedded` (di dalam HeroProductShowcase.tsx)
+  if (!embedded || loading || activeProducts.length === 0) return null;
 
   const pad = (n: number) => String(n).padStart(2, '0');
   const isUrgent = timeLeft.totalMs > 0 && timeLeft.totalMs < 15 * 60 * 1000;
@@ -227,13 +230,7 @@ export default function FlashSaleBanner({
   return (
     <>
       {/* 1. BADGE FLASH SALE STATIS DI DALAM HERO PRODUCT SHOWCASE */}
-      <div
-        className={
-          embedded
-            ? 'relative z-20 inline-flex flex-col items-center select-none'
-            : 'inline-flex flex-col items-center select-none'
-        }
-      >
+      <div className="relative z-20 inline-flex flex-col items-center select-none">
         <button
           type="button"
           onClick={() => setIsOpen(true)}
