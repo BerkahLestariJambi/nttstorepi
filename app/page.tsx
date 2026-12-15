@@ -24,79 +24,101 @@ export default function HomePage() {
   }, []);
 
   return (
-    <div className="relative min-h-screen space-y-8 pb-24">
-      {/* Lapisan Latar Motif Kain Tenun NTT Transparan (Watermark Lembut) */}
+    <div className="relative min-h-screen space-y-8 pb-24 text-amber-50">
+      {/* Lapisan Latar Motif Kain Tenun NTT yang Menyatu Penuh dengan Navbar & BottomNav */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 -z-10 pointer-events-none opacity-[0.07]"
+        className="fixed inset-0 -z-10 pointer-events-none bg-[#23100b]"
       >
         <svg
-          className="w-full h-full"
+          className="w-full h-full opacity-95"
           xmlns="http://www.w3.org/2000/svg"
           width="100%"
           height="100%"
         >
           <defs>
             <pattern
-              id="ntt-tenun-bg-soft"
+              id="ntt-tenun-seamless-pattern"
               x="0"
               y="0"
-              width="96"
-              height="96"
+              width="64"
+              height="64"
               patternUnits="userSpaceOnUse"
             >
-              {/* Lajur Benang Pakan Tenun */}
-              <line x1="0" y1="6" x2="96" y2="6" stroke="#7c2d12" strokeWidth="1.5" />
-              <line x1="0" y1="12" x2="96" y2="12" stroke="#d97706" strokeWidth="1" strokeDasharray="4 4" />
-              <line x1="0" y1="84" x2="96" y2="84" stroke="#d97706" strokeWidth="1" strokeDasharray="4 4" />
-              <line x1="0" y1="90" x2="96" y2="90" stroke="#7c2d12" strokeWidth="1.5" />
+              {/* Warna Dasar Benang Tenun Identik dengan Navbar & BottomNav */}
+              <rect width="64" height="64" fill="#2c110b" />
+
+              {/* Garis Lajur Pakan Horizontal Tipis Khas Tenun */}
+              <line x1="0" y1="4" x2="64" y2="4" stroke="#7c2d12" strokeWidth="1.5" />
+              <line
+                x1="0"
+                y1="8"
+                x2="64"
+                y2="8"
+                stroke="#d97706"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+              />
+              <line
+                x1="0"
+                y1="56"
+                x2="64"
+                y2="56"
+                stroke="#d97706"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+              />
+              <line x1="0" y1="60" x2="64" y2="60" stroke="#7c2d12" strokeWidth="1.5" />
 
               {/* Motif Belah Ketupat Utama (Kaif Timor / Sumba) */}
               <polygon
-                points="48,18 78,48 48,78 18,48"
+                points="32,12 52,32 32,52 12,32"
                 fill="none"
-                stroke="#991b1b"
+                stroke="#b91c1c"
                 strokeWidth="3"
               />
               <polygon
-                points="48,26 70,48 48,70 26,48"
+                points="32,17 47,32 32,47 17,32"
                 fill="none"
-                stroke="#b45309"
+                stroke="#f59e0b"
                 strokeWidth="1.5"
               />
-              {/* Inti Motif Tenun */}
+
+              {/* Inti Motif Emas & Putih Gading */}
               <polygon
-                points="48,36 60,48 48,60 36,48"
-                fill="#7c2d12"
-                fillOpacity="0.35"
-                stroke="#991b1b"
+                points="32,24 40,32 32,40 24,32"
+                fill="#991b1b"
+                stroke="#fef3c7"
                 strokeWidth="1.2"
               />
-              <circle cx="48" cy="48" r="2.5" fill="#b45309" />
+              <circle cx="32" cy="32" r="2.2" fill="#fbbf24" />
 
               {/* Ornamen Kait Samping */}
               <polyline
-                points="0,30 12,48 0,66"
+                points="0,20 8,32 0,44"
                 fill="none"
-                stroke="#9a3412"
-                strokeWidth="2"
+                stroke="#ea580c"
+                strokeWidth="1.8"
               />
               <polyline
-                points="96,30 84,48 96,66"
+                points="64,20 56,32 64,44"
                 fill="none"
-                stroke="#9a3412"
-                strokeWidth="2"
+                stroke="#ea580c"
+                strokeWidth="1.8"
               />
 
-              {/* Titik-titik Sulaman Sudut */}
-              <circle cx="18" cy="20" r="1.5" fill="#b45309" />
-              <circle cx="78" cy="20" r="1.5" fill="#b45309" />
-              <circle cx="18" cy="76" r="1.5" fill="#b45309" />
-              <circle cx="78" cy="76" r="1.5" fill="#b45309" />
+              {/* Titik-titik Sulaman Benang Putih Gading */}
+              <circle cx="12" cy="14" r="1.2" fill="#fde68a" opacity="0.8" />
+              <circle cx="52" cy="14" r="1.2" fill="#fde68a" opacity="0.8" />
+              <circle cx="12" cy="50" r="1.2" fill="#fde68a" opacity="0.8" />
+              <circle cx="52" cy="50" r="1.2" fill="#fde68a" opacity="0.8" />
             </pattern>
           </defs>
-          <rect width="100%" height="100%" fill="url(#ntt-tenun-bg-soft)" />
+          <rect width="100%" height="100%" fill="url(#ntt-tenun-seamless-pattern)" />
         </svg>
+
+        {/* Overlay Gelap Halus agar Kartu Produk Putih & Judul Tetap Kontras */}
+        <div className="absolute inset-0 bg-black/45" />
       </div>
 
       {/* Hero Banner Murni Video-Style Product Slider (sudah memuat FlashSaleBanner statis di dalamnya) */}
@@ -104,7 +126,12 @@ export default function HomePage() {
 
       {/* Katalog Produk Unggulan */}
       <section className="relative z-10">
-        <h2 className="text-2xl font-bold mb-6 text-gray-900">{t('featuredProducts')}</h2>
+        <div className="flex items-center gap-2.5 mb-6">
+          <span className="w-1.5 h-6 rounded-full bg-gradient-to-b from-yellow-300 to-amber-500" />
+          <h2 className="text-xl sm:text-2xl font-extrabold text-yellow-300 tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+            {t('featuredProducts')}
+          </h2>
+        </div>
         <ProductGrid />
       </section>
     </div>
