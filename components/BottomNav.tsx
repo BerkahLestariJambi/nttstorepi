@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Home, ClipboardList, Store, ShoppingBag, User } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useCart } from '@/context/CartContext';
+import NttTenunBackground from '@/components/NttTenunBackground';
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -18,90 +19,20 @@ export default function BottomNav() {
   };
 
   // Hitung badge keranjang dari CartContext
-  const itemBadgeCount = typeof totalItems === 'number'
-    ? totalItems
-    : (Array.isArray(cart) ? cart.reduce((acc, item) => acc + (item.quantity || 0), 0) : 0);
+  const itemBadgeCount =
+    typeof totalItems === 'number'
+      ? totalItems
+      : Array.isArray(cart)
+      ? cart.reduce((acc, item) => acc + (item.quantity || 0), 0)
+      : 0;
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t-2 border-amber-400/80 shadow-[0_-6px_24px_rgba(28,12,8,0.35)] bg-[#23100b] overflow-visible">
-      {/* Lapisan Motif Kain Tenun Ikat Khas NTT (SVG Geometris Kaif & Belah Ketupat) */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none opacity-95 overflow-hidden"
-      >
-        <svg
-          className="w-full h-full"
-          xmlns="http://www.w3.org/2000/svg"
-          width="100%"
-          height="100%"
-        >
-          <defs>
-            <pattern
-              id="ntt-tenun-pattern"
-              x="0"
-              y="0"
-              width="64"
-              height="64"
-              patternUnits="userSpaceOnUse"
-            >
-              {/* Warna Dasar Benang Tenun (Merah Marun & Hitam Soga) */}
-              <rect width="64" height="64" fill="#2c110b" />
-
-              {/* Garis Lajur Pakan Horizontal Tipis Khas Tenun */}
-              <line x1="0" y1="4" x2="64" y2="4" stroke="#7c2d12" strokeWidth="1.5" />
-              <line x1="0" y1="8" x2="64" y2="8" stroke="#d97706" strokeWidth="1" strokeDasharray="3 3" />
-              <line x1="0" y1="56" x2="64" y2="56" stroke="#d97706" strokeWidth="1" strokeDasharray="3 3" />
-              <line x1="0" y1="60" x2="64" y2="60" stroke="#7c2d12" strokeWidth="1.5" />
-
-              {/* Motif Belah Ketupat Utama (Kaif Timor / Sumba) */}
-              <polygon
-                points="32,12 52,32 32,52 12,32"
-                fill="none"
-                stroke="#b91c1c"
-                strokeWidth="3"
-              />
-              <polygon
-                points="32,17 47,32 32,47 17,32"
-                fill="none"
-                stroke="#f59e0b"
-                strokeWidth="1.5"
-              />
-              {/* Inti Motif Emas & Putih Gading */}
-              <polygon
-                points="32,24 40,32 32,40 24,32"
-                fill="#991b1b"
-                stroke="#fef3c7"
-                strokeWidth="1.2"
-              />
-              <circle cx="32" cy="32" r="2.2" fill="#fbbf24" />
-
-              {/* Ornamen Kait Samping (Kiri & Kanan) */}
-              <polyline
-                points="0,20 8,32 0,44"
-                fill="none"
-                stroke="#ea580c"
-                strokeWidth="1.8"
-              />
-              <polyline
-                points="64,20 56,32 64,44"
-                fill="none"
-                stroke="#ea580c"
-                strokeWidth="1.8"
-              />
-
-              {/* Titik-titik Sulaman Benang Putih Gading */}
-              <circle cx="12" cy="14" r="1.2" fill="#fde68a" opacity="0.8" />
-              <circle cx="52" cy="14" r="1.2" fill="#fde68a" opacity="0.8" />
-              <circle cx="12" cy="50" r="1.2" fill="#fde68a" opacity="0.8" />
-              <circle cx="52" cy="50" r="1.2" fill="#fde68a" opacity="0.8" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#ntt-tenun-pattern)" />
-        </svg>
-
-        {/* Overlay Gradien Tipis agar Ikon & Teks Menu Tetap Tajam Terbaca */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/35 to-black/45" />
-      </div>
+    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t-2 border-amber-400/80 shadow-[0_-6px_24px_rgba(28,12,8,0.35)] overflow-visible">
+      {/* Lapisan Motif Dinamis (3 Tenun NTT + 2 Batik Nasional) menyatu dengan halaman */}
+      <NttTenunBackground
+        variant="section"
+        overlayClassName="bg-gradient-to-t from-black/55 via-black/35 to-black/45"
+      />
 
       {/* Daftar Menu Navigasi */}
       <div className="max-w-lg mx-auto px-2 h-16 flex items-center justify-around relative z-10">
