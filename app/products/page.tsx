@@ -37,7 +37,9 @@ interface Product {
   stock?: number;
   sold?: number;
   sisa_stock?: number;
-  image_url: string;
+  image_url?: string;
+  image?: string;
+  images?: string[] | string;
   category?: {
     id?: number;
     name: string;
@@ -52,6 +54,13 @@ interface CategoryItem {
   name: string;
   icon?: string | null;
 }
+
+const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
+
+const isVideoPath = (url: string): boolean => {
+  const clean = url.split('?')[0].toLowerCase();
+  return VIDEO_EXTENSIONS.some((ext) => clean.endsWith(ext));
+};
 
 export default function ProductsPage() {
   const router = useRouter();
@@ -72,6 +81,47 @@ export default function ProductsPage() {
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
   const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
+
+  // Normalisasi URL gambar produk ke /public/storage/products/{nama_file}
+  const resolveProductImage = (product: Product): string => {
+    const candidates: string[] = [];
+
+    if (product.image_url) candidates.push(String(product.image_url));
+    if (product.image) candidates.push(String(product.image));
+
+    if (Array.isArray(product.images)) {
+      candidates.push(...product.images.map(String));
+    } else if (typeof product.images === 'string' && product.images.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(product.images);
+        if (Array.isArray(parsed)) candidates.push(...parsed.map(String));
+      } catch {
+        // Abaikan jika bukan JSON array valid
+      }
+    }
+
+    const chosenRaw =
+      candidates.find((c) => c && c.trim() !== '' && !isVideoPath(c)) ||
+      candidates.find((c) => c && c.trim() !== '');
+
+    if (!chosenRaw) return '';
+
+    const clean = chosenRaw.trim().replace(/\\/g, '/');
+
+    if (
+      (clean.startsWith('http://') || clean.startsWith('https://')) &&
+      !clean.includes('nttstorepi.mejatika.com') &&
+      !clean.includes('localhost') &&
+      !clean.includes('127.0.0.1')
+    ) {
+      return clean;
+    }
+
+    const fileName = clean.split('?')[0].split('/').filter(Boolean).pop();
+    if (!fileName) return '';
+
+    return `${DOMAIN_BASE_URL}/public/storage/products/${fileName}`;
+  };
 
   useEffect(() => {
     // 1. Ambil daftar produk publik
@@ -111,29 +161,6 @@ export default function ProductsPage() {
         console.warn('Gagal memuat kategori publik dari API:', err);
       });
   }, [t, API_BASE_URL]);
-
-  const getFullImageUrl = (url: string | null) => {
-    if (!url || typeof url !== 'string' || url.trim() === '') return '';
-
-    let cleanUrl = url.trim();
-
-    if (cleanUrl.includes('localhost') || cleanUrl.includes('127.0.0.1')) {
-      const pathOnly = cleanUrl.replace(/^https?:\/\/[^\/]+/, '');
-      return `${DOMAIN_BASE_URL}${pathOnly}`;
-    }
-
-    if (cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://')) {
-      return cleanUrl;
-    }
-
-    cleanUrl = cleanUrl.startsWith('/') ? cleanUrl : `/${cleanUrl}`;
-
-    if (!cleanUrl.startsWith('/public')) {
-      cleanUrl = `/public${cleanUrl}`;
-    }
-
-    return `${DOMAIN_BASE_URL}${cleanUrl}`;
-  };
 
   // Gabungkan seluruh kategori dari tabel database + kategori yang menempel pada produk
   const categories = useMemo(() => {
@@ -191,6 +218,7 @@ export default function ProductsPage() {
       }
 
       const effectivePrice = getEffectivePricePi(product);
+      const resolvedImg = resolveProductImage(product);
 
       addToLocalCart({
         id: String(product.id),
@@ -201,7 +229,7 @@ export default function ProductsPage() {
             : product.category) || 'Umum',
         priceIdr: 0,
         pricePi: effectivePrice,
-        image: product.image_url,
+        image: resolvedImg,
         description: product.description,
         stock: product.stock ?? 10,
         sold: product.sold ?? 10,
@@ -234,6 +262,7 @@ export default function ProductsPage() {
       }
 
       const effectivePrice = getEffectivePricePi(product);
+      const resolvedImg = resolveProductImage(product);
 
       addToLocalCart({
         id: String(product.id),
@@ -244,7 +273,7 @@ export default function ProductsPage() {
             : product.category) || 'Umum',
         priceIdr: 0,
         pricePi: effectivePrice,
-        image: product.image_url,
+        image: resolvedImg,
         description: product.description,
         stock: product.stock ?? 10,
         sold: product.sold ?? 10,
@@ -346,7 +375,7 @@ export default function ProductsPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
           {filteredProducts.map((product) => {
-            const imgUrl = getFullImageUrl(product.image_url);
+            const imgUrl = resolveProductImage(product);
             const isAddingThis = addingCartId === product.id;
             const isBuyingThis = buyingId === product.id;
 
@@ -373,7 +402,16 @@ export default function ProductsPage() {
                         alt={product.name}
                         className="w-full h-full object-cover relative z-10 hover:scale-105 transition-transform duration-300"
                         onError={(e) => {
-                          (e.target as HTMLElement).style.display = 'none';
+                          const target = e.currentTarget;
+                          if (!target.dataset.fallbackTried) {
+                            target.dataset.fallbackTried = '1';
+                            const fileName = target.src.split('/').pop();
+                            if (fileName) {
+                              target.src = `${DOMAIN_BASE_URL}/public/products/${fileName}`;
+                              return;
+                            }
+                          }
+                          target.style.display = 'none';
                         }}
                       />
                     ) : null}
