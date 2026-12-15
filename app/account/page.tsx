@@ -21,6 +21,7 @@ import { useCart } from '@/context/CartContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { authService } from '@/services/authService';
 import { apiClient } from '@/lib/apiClient';
+import CulturalThemeSelector from '@/components/CulturalThemeSelector';
 import BottomNav from '@/components/BottomNav';
 
 const CLIENT_ID = 'I3j4kvxCJb0ZixCLzM5tgTV8TaKuN5oq1qQNAk14s9s';
@@ -229,6 +230,9 @@ export default function AccountPage() {
           </div>
         )}
       </div>
+
+      {/* Pilihan Tema Latar Nusantara (3 Warna Tenun NTT + 2 Motif Batik Nasional) */}
+      <CulturalThemeSelector />
 
       {/* Daftar Menu Akun Sesuai Roles */}
       <div className="space-y-3">
