@@ -30,6 +30,8 @@ export interface FlashSaleProduct {
   sold_count?: number;
   stock: number;
   image_url?: string;
+  image?: string;
+  images?: string[] | string;
   seller?: {
     id?: number;
     store_name?: string;
@@ -41,9 +43,16 @@ interface FlashSaleBannerProps {
   logoUrl?: string;
 }
 
+const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
+
+const isVideoPath = (url: string): boolean => {
+  const clean = url.split('?')[0].toLowerCase();
+  return VIDEO_EXTENSIONS.some((ext) => clean.endsWith(ext));
+};
+
 export default function FlashSaleBanner({
   initialProducts,
-  logoUrl = 'https://nttstorepi.mejatika.com/public/products/7ldSzGcQPdUz4HXTKpXuIZ1XwnQ4BwcQiKMZ8acV.jpg',
+  logoUrl = 'https://nttstorepi.mejatika.com/public/storage/products/7ldSzGcQPdUz4HXTKpXuIZ1XwnQ4BwcQiKMZ8acV.jpg',
 }: FlashSaleBannerProps) {
   const { t } = useLanguage();
 
@@ -52,6 +61,8 @@ export default function FlashSaleBanner({
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [addingId, setAddingId] = useState<number | null>(null);
   const [addedId, setAddedId] = useState<number | null>(null);
+  const [logoSrc, setLogoSrc] = useState<string>(logoUrl);
+  const [logoFallbackTried, setLogoFallbackTried] = useState<boolean>(false);
   const [logoError, setLogoError] = useState<boolean>(false);
 
   const [timeLeft, setTimeLeft] = useState({
@@ -74,6 +85,59 @@ export default function FlashSaleBanner({
     initialY: 0,
     hasMoved: false,
   });
+
+  const API_BASE_URL =
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'https://nttstorepi.mejatika.com/api';
+  const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
+
+  // Normalisasi URL gambar produk ke /public/storage/products/{nama_file}
+  const resolveProductImage = (product: FlashSaleProduct): string => {
+    const candidates: string[] = [];
+
+    if (product.image_url) candidates.push(String(product.image_url));
+    if (product.image) candidates.push(String(product.image));
+
+    if (Array.isArray(product.images)) {
+      candidates.push(...product.images.map(String));
+    } else if (typeof product.images === 'string' && product.images.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(product.images);
+        if (Array.isArray(parsed)) candidates.push(...parsed.map(String));
+      } catch {
+        // Abaikan jika bukan JSON array valid
+      }
+    }
+
+    const chosenRaw =
+      candidates.find((c) => c && c.trim() !== '' && !isVideoPath(c)) ||
+      candidates.find((c) => c && c.trim() !== '');
+
+    if (!chosenRaw) return '';
+
+    const clean = chosenRaw.trim().replace(/\\/g, '/');
+
+    if (
+      (clean.startsWith('http://') || clean.startsWith('https://')) &&
+      !clean.includes('nttstorepi.mejatika.com') &&
+      !clean.includes('localhost') &&
+      !clean.includes('127.0.0.1')
+    ) {
+      return clean;
+    }
+
+    const fileName = clean.split('?')[0].split('/').filter(Boolean).pop();
+    if (!fileName) return '';
+
+    return `${DOMAIN_BASE_URL}/public/storage/products/${fileName}`;
+  };
+
+  useEffect(() => {
+    setLogoSrc(logoUrl);
+    setLogoFallbackTried(false);
+    setLogoError(false);
+  }, [logoUrl]);
 
   // Inisialisasi posisi awal di kanan tengah & jaga agar tetap di dalam layar saat resize
   useEffect(() => {
@@ -136,7 +200,6 @@ export default function FlashSaleBanner({
     const dx = e.clientX - dragInfoRef.current.startX;
     const dy = e.clientY - dragInfoRef.current.startY;
 
-    // Tandai sebagai gerakan geser jika melewati ambang 5px
     if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
       dragInfoRef.current.hasMoved = true;
     }
@@ -169,7 +232,6 @@ export default function FlashSaleBanner({
       sessionStorage.setItem('ntt_flash_sale_pos', JSON.stringify(position));
     }
 
-    // Buka modal hanya jika pengguna mengetuk/klik tanpa menggeser
     if (!wasDragged) {
       setIsOpen(true);
     }
@@ -272,13 +334,6 @@ export default function FlashSaleBanner({
 
   const pad = (n: number) => String(n).padStart(2, '0');
   const isUrgent = timeLeft.totalMs > 0 && timeLeft.totalMs < 15 * 60 * 1000;
-  const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/api\/?$/, '');
-
-  const resolveImage = (url?: string) => {
-    if (!url) return '';
-    if (url.startsWith('http')) return url;
-    return `${apiBase}${url.startsWith('/') ? '' : '/'}${url}`;
-  };
 
   return (
     <>
@@ -323,10 +378,20 @@ export default function FlashSaleBanner({
           >
             {!logoError ? (
               <img
-                src={logoUrl}
+                src={logoSrc}
                 alt="NTTStorePi Flash Sale"
                 draggable={false}
-                onError={() => setLogoError(true)}
+                onError={() => {
+                  if (!logoFallbackTried) {
+                    setLogoFallbackTried(true);
+                    const fileName = logoSrc.split('/').pop();
+                    if (fileName) {
+                      setLogoSrc(`${DOMAIN_BASE_URL}/public/products/${fileName}`);
+                      return;
+                    }
+                  }
+                  setLogoError(true);
+                }}
                 className="w-full h-full object-cover p-1 pointer-events-none"
               />
             ) : (
@@ -428,6 +493,7 @@ export default function FlashSaleBanner({
                   Math.round(((originalPrice - promoPrice) / originalPrice) * 100);
                 const soldCount = Number(product.sold ?? product.sold_count ?? 0);
                 const isAdded = addedId === product.id;
+                const productImg = resolveProductImage(product);
 
                 return (
                   <Link
@@ -437,10 +503,20 @@ export default function FlashSaleBanner({
                     className="flex items-center gap-3.5 pt-3 first:pt-0 group"
                   >
                     <div className="relative w-20 h-20 rounded-2xl bg-gray-100 overflow-hidden shrink-0 border border-gray-100">
-                      {product.image_url ? (
+                      {productImg ? (
                         <img
-                          src={resolveImage(product.image_url)}
+                          src={productImg}
                           alt={product.name}
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (!target.dataset.fallbackTried) {
+                              target.dataset.fallbackTried = '1';
+                              const fileName = target.src.split('/').pop();
+                              if (fileName) {
+                                target.src = `${DOMAIN_BASE_URL}/public/products/${fileName}`;
+                              }
+                            }
+                          }}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                       ) : (
