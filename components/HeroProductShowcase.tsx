@@ -17,6 +17,13 @@ const COLS = 6;
 const ROWS = 4;
 const TOTAL_TILES = COLS * ROWS;
 
+const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
+
+const isVideoPath = (url: string): boolean => {
+  const clean = url.split('?')[0].toLowerCase();
+  return VIDEO_EXTENSIONS.some((ext) => clean.endsWith(ext));
+};
+
 export default function HeroProductShowcase({
   products = [],
 }: HeroProductShowcaseProps) {
@@ -26,32 +33,60 @@ export default function HeroProductShowcase({
   const [transitionMode, setTransitionMode] = useState<TransitionMode>('shatter');
   const [transitionKey, setTransitionKey] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [useLegacyFallback, setUseLegacyFallback] = useState(false);
 
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_BASE_URL || 'https://nttstorepi.mejatika.com/api';
   const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
-  const getFullImageUrl = (url: string | null) => {
-    if (!url || typeof url !== 'string' || url.trim() === '') return '';
-    let cleanUrl = url.trim();
-    if (cleanUrl.includes('localhost') || cleanUrl.includes('127.0.0.1')) {
-      const pathOnly = cleanUrl.replace(/^https?:\/\/[^\/]+/, '');
-      return `${DOMAIN_BASE_URL}${pathOnly}`;
+  // Ekstrak dan normalisasi URL foto utama produk ke /public/storage/products/{nama_file}
+  const resolveProductImageUrl = (product: any, legacyFolder = false): string => {
+    if (!product) return '';
+    const candidates: string[] = [];
+
+    if (product.image_url) candidates.push(String(product.image_url));
+    if (product.image) candidates.push(String(product.image));
+
+    if (Array.isArray(product.images)) {
+      candidates.push(...product.images.map(String));
+    } else if (typeof product.images === 'string' && product.images.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(product.images);
+        if (Array.isArray(parsed)) candidates.push(...parsed.map(String));
+      } catch {
+        // Abaikan jika bukan JSON array valid
+      }
     }
-    if (cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://')) {
-      return cleanUrl;
+
+    const chosenRaw =
+      candidates.find((c) => c && c.trim() !== '' && !isVideoPath(c)) ||
+      candidates.find((c) => c && c.trim() !== '');
+
+    if (!chosenRaw) return '';
+
+    const clean = chosenRaw.trim().replace(/\\/g, '/');
+
+    // Jika URL berasal dari domain eksternal (bukan nttstorepi.mejatika.com / localhost), gunakan apa adanya
+    if (
+      (clean.startsWith('http://') || clean.startsWith('https://')) &&
+      !clean.includes('nttstorepi.mejatika.com') &&
+      !clean.includes('localhost') &&
+      !clean.includes('127.0.0.1')
+    ) {
+      return clean;
     }
-    cleanUrl = cleanUrl.startsWith('/') ? cleanUrl : `/${cleanUrl}`;
-    if (!cleanUrl.startsWith('/public')) {
-      cleanUrl = `/public${cleanUrl}`;
-    }
-    return `${DOMAIN_BASE_URL}${cleanUrl}`;
+
+    const fileName = clean.split('?')[0].split('/').filter(Boolean).pop();
+    if (!fileName) return '';
+
+    const folder = legacyFolder ? 'public/products' : 'public/storage/products';
+    return `${DOMAIN_BASE_URL}/${folder}/${fileName}`;
   };
 
   // Acak urutan produk secara dinamis (maksimal 8 produk)
   const shuffledProducts = useMemo(() => {
     if (!Array.isArray(products) || products.length === 0) return [];
-    const withImages = products.filter((p) => p?.image_url);
+    const withImages = products.filter((p) => resolveProductImageUrl(p) !== '');
     const source = withImages.length > 0 ? withImages : products;
     const copy = [...source];
     for (let i = copy.length - 1; i > 0; i--) {
@@ -59,17 +94,20 @@ export default function HeroProductShowcase({
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy.slice(0, 8);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products]);
 
   useEffect(() => {
     setCurrentIndex(0);
     setPrevProduct(null);
+    setUseLegacyFallback(false);
   }, [shuffledProducts.length]);
 
   const triggerSlideChange = (nextIdx: number) => {
     if (shuffledProducts.length === 0) return;
     const currentSafe = currentIndex % shuffledProducts.length;
     setPrevProduct(shuffledProducts[currentSafe]);
+    setUseLegacyFallback(false);
     const randomMode =
       TRANSITION_MODES[Math.floor(Math.random() * TRANSITION_MODES.length)];
     setTransitionMode(randomMode);
@@ -97,7 +135,7 @@ export default function HeroProductShowcase({
       const randomAngle = ((index * 47) % 90) - 45;
       const randomTx = (((index * 73) % 160) - 80) * 1.5;
       const randomTy = (((index * 31) % 160) - 80) * 1.5;
-      const delayMs = ((col + row) * 45) + ((index % 3) * 25);
+      const delayMs = (col + row) * 45 + (index % 3) * 25;
 
       return {
         index,
@@ -116,8 +154,10 @@ export default function HeroProductShowcase({
   const safeIndex =
     shuffledProducts.length > 0 ? currentIndex % shuffledProducts.length : 0;
   const activeProduct = shuffledProducts[safeIndex];
-  const imgUrl = activeProduct ? getFullImageUrl(activeProduct.image_url) : '';
-  const prevImgUrl = prevProduct ? getFullImageUrl(prevProduct.image_url) : '';
+  const imgUrl = activeProduct
+    ? resolveProductImageUrl(activeProduct, useLegacyFallback)
+    : '';
+  const prevImgUrl = prevProduct ? resolveProductImageUrl(prevProduct, false) : '';
 
   const basePrice = Number(activeProduct?.price_pi || 0);
   const effectivePrice = activeProduct ? getEffectivePricePi(activeProduct) : 0;
@@ -162,6 +202,9 @@ export default function HeroProductShowcase({
             src={prevImgUrl}
             alt=""
             className="w-full h-full object-cover object-center opacity-80"
+            onError={(e) => {
+              (e.target as HTMLElement).style.display = 'none';
+            }}
           />
         </div>
       )}
@@ -170,18 +213,22 @@ export default function HeroProductShowcase({
       {activeProduct && imgUrl && (
         <div className="absolute inset-0 z-[1] overflow-hidden">
           <img
-            key={`base-${activeProduct.id}-${transitionKey}`}
+            key={`base-${activeProduct.id}-${transitionKey}-${useLegacyFallback ? 'old' : 'new'}`}
             src={imgUrl}
             alt={activeProduct.name || 'NTT Product'}
             className="w-full h-full object-cover object-center animate-kenburns"
             onError={(e) => {
-              (e.target as HTMLElement).style.display = 'none';
+              if (!useLegacyFallback) {
+                setUseLegacyFallback(true);
+              } else {
+                (e.target as HTMLElement).style.display = 'none';
+              }
             }}
           />
 
           {/* Matriks Kepingan Pecah (24 Tiles) untuk Transisi Interaktif */}
           <div
-            key={`grid-${activeProduct.id}-${transitionKey}`}
+            key={`grid-${activeProduct.id}-${transitionKey}-${useLegacyFallback ? 'old' : 'new'}`}
             className="absolute inset-0 grid pointer-events-none"
             style={{
               gridTemplateColumns: `repeat(${COLS}, 1fr)`,
@@ -253,7 +300,16 @@ export default function HeroProductShowcase({
                 alt={activeProduct.name || 'Product'}
                 className="w-10 h-10 rounded-xl object-cover border border-white/25 shrink-0"
                 onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
+                  const target = e.currentTarget;
+                  if (!target.dataset.fallbackTried) {
+                    target.dataset.fallbackTried = '1';
+                    const fileName = target.src.split('/').pop();
+                    if (fileName) {
+                      target.src = `${DOMAIN_BASE_URL}/public/products/${fileName}`;
+                    }
+                  } else {
+                    target.style.display = 'none';
+                  }
                 }}
               />
             )}
