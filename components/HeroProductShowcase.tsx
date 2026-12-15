@@ -79,7 +79,7 @@ export default function HeroProductShowcase({
     const fileName = clean.split('?')[0].split('/').filter(Boolean).pop();
     if (!fileName) return '';
 
-    const folder = legacyFolder ? 'public/products' : 'public/storage/products';
+    const folder = legacyFolder ? 'public/products' : 'public/products';
     return `${DOMAIN_BASE_URL}/${folder}/${fileName}`;
   };
 
