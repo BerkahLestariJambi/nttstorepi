@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { productService } from '@/services/productService';
@@ -148,7 +148,17 @@ function extractProductsPayload(payload: any): {
   return { items: [], currentPage: 1, lastPage: 1 };
 }
 
-export default function ProductGrid() {
+function ProductGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+      {[1, 2, 3, 4].map((n) => (
+        <div key={n} className="bg-gray-100 animate-pulse h-72 rounded-2xl"></div>
+      ))}
+    </div>
+  );
+}
+
+function ProductGridContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedSellerIdParam = searchParams.get('seller_id');
@@ -508,13 +518,7 @@ export default function ProductGrid() {
   };
 
   if (loading) {
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-        {[1, 2, 3, 4].map((n) => (
-          <div key={n} className="bg-gray-100 animate-pulse h-72 rounded-2xl"></div>
-        ))}
-      </div>
-    );
+    return <ProductGridSkeleton />;
   }
 
   if (error) {
@@ -1053,5 +1057,13 @@ export default function ProductGrid() {
         );
       })()}
     </>
+  );
+}
+
+export default function ProductGrid() {
+  return (
+    <Suspense fallback={<ProductGridSkeleton />}>
+      <ProductGridContent />
+    </Suspense>
   );
 }
