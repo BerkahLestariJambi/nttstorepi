@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { productService } from '@/services/productService';
 import { cartService } from '@/services/cartService';
@@ -12,7 +12,6 @@ import {
   X,
   Check,
   Clock,
-  GripHorizontal,
 } from 'lucide-react';
 
 export interface FlashSaleProduct {
@@ -41,6 +40,7 @@ export interface FlashSaleProduct {
 interface FlashSaleBannerProps {
   initialProducts?: FlashSaleProduct[];
   logoUrl?: string;
+  embedded?: boolean;
 }
 
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogg'];
@@ -53,6 +53,7 @@ const isVideoPath = (url: string): boolean => {
 export default function FlashSaleBanner({
   initialProducts,
   logoUrl = 'https://nttstorepi.mejatika.com/public/storage/products/7ldSzGcQPdUz4HXTKpXuIZ1XwnQ4BwcQiKMZ8acV.jpg',
+  embedded = true,
 }: FlashSaleBannerProps) {
   const { t } = useLanguage();
 
@@ -73,26 +74,12 @@ export default function FlashSaleBanner({
   });
   const [tickPulse, setTickPulse] = useState(false);
 
-  // State & Ref untuk posisi Draggable (geser bebas ke mana saja)
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
-  const buttonWrapperRef = useRef<HTMLDivElement | null>(null);
-  const dragInfoRef = useRef({
-    dragging: false,
-    startX: 0,
-    startY: 0,
-    initialX: 0,
-    initialY: 0,
-    hasMoved: false,
-  });
-
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_BASE_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'https://nttstorepi.mejatika.com/api';
   const DOMAIN_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
-  // Normalisasi URL gambar produk ke /public/storage/products/{nama_file}
   const resolveProductImage = (product: FlashSaleProduct): string => {
     const candidates: string[] = [];
 
@@ -138,104 +125,6 @@ export default function FlashSaleBanner({
     setLogoFallbackTried(false);
     setLogoError(false);
   }, [logoUrl]);
-
-  // Inisialisasi posisi awal di kanan tengah & jaga agar tetap di dalam layar saat resize
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const savedPos = sessionStorage.getItem('ntt_flash_sale_pos');
-    if (savedPos) {
-      try {
-        const parsed = JSON.parse(savedPos);
-        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-          setPosition({
-            x: Math.min(Math.max(8, parsed.x), window.innerWidth - 84),
-            y: Math.min(Math.max(8, parsed.y), window.innerHeight - 104),
-          });
-          return;
-        }
-      } catch {
-        // Abaikan jika format tersimpan tidak valid
-      }
-    }
-
-    setPosition({
-      x: Math.max(8, window.innerWidth - 88),
-      y: Math.max(80, Math.round(window.innerHeight / 2 - 45)),
-    });
-
-    const handleResize = () => {
-      setPosition((prev) => {
-        if (!prev) return prev;
-        return {
-          x: Math.min(Math.max(8, prev.x), window.innerWidth - 84),
-          y: Math.min(Math.max(8, prev.y), window.innerHeight - 104),
-        };
-      });
-    };
-
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  // Pointer Event Handlers untuk geser bebas (Mouse + Touch)
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!position) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-
-    dragInfoRef.current = {
-      dragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      initialX: position.x,
-      initialY: position.y,
-      hasMoved: false,
-    };
-    setIsDragging(true);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragInfoRef.current.dragging) return;
-
-    const dx = e.clientX - dragInfoRef.current.startX;
-    const dy = e.clientY - dragInfoRef.current.startY;
-
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-      dragInfoRef.current.hasMoved = true;
-    }
-
-    const elWidth = buttonWrapperRef.current?.offsetWidth || 76;
-    const elHeight = buttonWrapperRef.current?.offsetHeight || 96;
-    const maxX = Math.max(8, window.innerWidth - elWidth - 8);
-    const maxY = Math.max(8, window.innerHeight - elHeight - 8);
-
-    const nextX = Math.min(Math.max(8, dragInfoRef.current.initialX + dx), maxX);
-    const nextY = Math.min(Math.max(8, dragInfoRef.current.initialY + dy), maxY);
-
-    setPosition({ x: nextX, y: nextY });
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragInfoRef.current.dragging) return;
-
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Abaikan jika pointer capture sudah dilepas
-    }
-
-    const wasDragged = dragInfoRef.current.hasMoved;
-    dragInfoRef.current.dragging = false;
-    setIsDragging(false);
-
-    if (position) {
-      sessionStorage.setItem('ntt_flash_sale_pos', JSON.stringify(position));
-    }
-
-    if (!wasDragged) {
-      setIsOpen(true);
-    }
-  };
 
   useEffect(() => {
     if (initialProducts && initialProducts.length > 0) {
@@ -330,40 +219,30 @@ export default function FlashSaleBanner({
     }
   };
 
-  if (loading || activeProducts.length === 0 || !position) return null;
+  if (loading || activeProducts.length === 0) return null;
 
   const pad = (n: number) => String(n).padStart(2, '0');
   const isUrgent = timeLeft.totalMs > 0 && timeLeft.totalMs < 15 * 60 * 1000;
 
   return (
     <>
-      {/* 1. TOMBOL MELINGKAR MELAYANG YANG BISA DIGESER KE MANA SAJA */}
+      {/* 1. BADGE FLASH SALE STATIS DI DALAM HERO PRODUCT SHOWCASE */}
       <div
-        ref={buttonWrapperRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        style={{
-          left: `${position.x}px`,
-          top: `${position.y}px`,
-          touchAction: 'none',
-        }}
-        className={`fixed z-50 flex flex-col items-center select-none ${
-          isDragging ? 'cursor-grabbing scale-105' : 'cursor-grab'
-        } transition-transform duration-150`}
+        className={
+          embedded
+            ? 'relative z-20 inline-flex flex-col items-center select-none'
+            : 'inline-flex flex-col items-center select-none'
+        }
       >
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label="Flash Sale NTTStorePi (Geser untuk memindahkan)"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') setIsOpen(true);
-          }}
-          className="group relative flex flex-col items-center justify-center focus:outline-none"
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          aria-label="Flash Sale NTTStorePi"
+          className="group relative flex flex-col items-center justify-center focus:outline-none cursor-pointer"
         >
           {/* Efek Cincin Cahaya Berdenyut (Pulse Halo) */}
           <span
-            className={`absolute inset-0 w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full blur-md opacity-75 transition-opacity group-hover:opacity-100 animate-pulse pointer-events-none ${
+            className={`absolute inset-0 w-14 h-14 sm:w-16 sm:h-16 rounded-full blur-md opacity-75 transition-opacity group-hover:opacity-100 animate-pulse pointer-events-none ${
               isUrgent
                 ? 'bg-gradient-to-tr from-red-600 via-orange-500 to-yellow-400'
                 : 'bg-gradient-to-tr from-amber-500 via-orange-500 to-red-600'
@@ -372,7 +251,7 @@ export default function FlashSaleBanner({
 
           {/* Lingkaran Utama dengan Background Logo NTTStorePi */}
           <div
-            className={`relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full overflow-hidden border-[3px] shadow-2xl transition-transform duration-300 group-hover:scale-105 bg-white flex items-center justify-center ${
+            className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-[3px] shadow-xl transition-transform duration-300 group-hover:scale-105 bg-white flex items-center justify-center ${
               isUrgent ? 'border-red-500' : 'border-amber-400'
             }`}
           >
@@ -401,8 +280,8 @@ export default function FlashSaleBanner({
             )}
 
             {/* Overlay Gradien Tipis + Ikon Petir di Sudut Bawah */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
-            <span className="absolute bottom-1 flex items-center gap-0.5 text-[9px] font-black uppercase tracking-wider text-yellow-300 drop-shadow pointer-events-none">
+            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent pointer-events-none" />
+            <span className="absolute bottom-1 flex items-center gap-0.5 text-[8px] sm:text-[9px] font-black uppercase tracking-wider text-yellow-300 drop-shadow pointer-events-none">
               <Zap className="w-2.5 h-2.5 fill-yellow-300 text-yellow-300 animate-bounce" />
               FLASH
             </span>
@@ -413,17 +292,9 @@ export default function FlashSaleBanner({
             {activeProducts.length}
           </span>
 
-          {/* Ikon Handle Geser Kecil di Pojok Kanan Atas */}
-          <span
-            title="Geser untuk memindahkan"
-            className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gray-900/80 text-white border border-white/80 shadow pointer-events-none"
-          >
-            <GripHorizontal className="w-2.5 h-2.5" />
-          </span>
-
           {/* Pill Live Countdown Timer Menempel di Bawah Lingkaran */}
           <div
-            className={`-mt-2 relative z-10 flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono font-black text-[10px] sm:text-[11px] text-white shadow-lg border border-yellow-300/80 pointer-events-none ${
+            className={`-mt-2 relative z-10 flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono font-black text-[10px] text-white shadow-lg border border-yellow-300/80 pointer-events-none ${
               isUrgent
                 ? 'bg-red-700 animate-pulse'
                 : 'bg-gradient-to-r from-amber-600 via-orange-600 to-red-600'
@@ -441,13 +312,13 @@ export default function FlashSaleBanner({
               {pad(timeLeft.seconds)}
             </span>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* 2. POP-UP DRAWER / MODAL DAFTAR PRODUK FLASH SALE SAAT TOMBOL DIKLIK */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fadeIn"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fadeIn text-left text-gray-900"
           onClick={() => setIsOpen(false)}
         >
           <div
@@ -477,7 +348,7 @@ export default function FlashSaleBanner({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-2 rounded-full bg-white/15 hover:bg-white/25 transition text-white"
+                className="p-2 rounded-full bg-white/15 hover:bg-white/25 transition text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -552,7 +423,7 @@ export default function FlashSaleBanner({
                           type="button"
                           onClick={(e) => handleQuickAdd(e, product.id)}
                           disabled={product.stock <= 0 || addingId === product.id}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 transition ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 transition cursor-pointer ${
                             isAdded
                               ? 'bg-emerald-600 text-white'
                               : 'bg-amber-500 hover:bg-amber-600 text-white'
