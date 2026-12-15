@@ -267,16 +267,97 @@ export default function Navbar() {
   const showSearchDropdown = searchFocused && searchQuery.trim().length > 0;
 
   return (
-    <nav className="bg-white border-b sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-3">
+    <nav className="sticky top-0 z-50 border-b-2 border-amber-400/80 shadow-[0_6px_24px_rgba(28,12,8,0.35)] bg-[#23100b] relative">
+      {/* Lapisan Motif Kain Tenun Ikat Khas NTT (Senada dengan BottomNav) */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none opacity-95 overflow-hidden"
+      >
+        <svg
+          className="w-full h-full"
+          xmlns="http://www.w3.org/2000/svg"
+          width="100%"
+          height="100%"
+        >
+          <defs>
+            <pattern
+              id="ntt-tenun-navbar-pattern"
+              x="0"
+              y="0"
+              width="64"
+              height="64"
+              patternUnits="userSpaceOnUse"
+            >
+              {/* Warna Dasar Benang Tenun (Merah Marun & Hitam Soga) */}
+              <rect width="64" height="64" fill="#2c110b" />
+
+              {/* Garis Lajur Pakan Horizontal Tipis Khas Tenun */}
+              <line x1="0" y1="4" x2="64" y2="4" stroke="#7c2d12" strokeWidth="1.5" />
+              <line x1="0" y1="8" x2="64" y2="8" stroke="#d97706" strokeWidth="1" strokeDasharray="3 3" />
+              <line x1="0" y1="56" x2="64" y2="56" stroke="#d97706" strokeWidth="1" strokeDasharray="3 3" />
+              <line x1="0" y1="60" x2="64" y2="60" stroke="#7c2d12" strokeWidth="1.5" />
+
+              {/* Motif Belah Ketupat Utama (Kaif Timor / Sumba) */}
+              <polygon
+                points="32,12 52,32 32,52 12,32"
+                fill="none"
+                stroke="#b91c1c"
+                strokeWidth="3"
+              />
+              <polygon
+                points="32,17 47,32 32,47 17,32"
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth="1.5"
+              />
+              {/* Inti Motif Emas & Putih Gading */}
+              <polygon
+                points="32,24 40,32 32,40 24,32"
+                fill="#991b1b"
+                stroke="#fef3c7"
+                strokeWidth="1.2"
+              />
+              <circle cx="32" cy="32" r="2.2" fill="#fbbf24" />
+
+              {/* Ornamen Kait Samping (Kiri & Kanan) */}
+              <polyline
+                points="0,20 8,32 0,44"
+                fill="none"
+                stroke="#ea580c"
+                strokeWidth="1.8"
+              />
+              <polyline
+                points="64,20 56,32 64,44"
+                fill="none"
+                stroke="#ea580c"
+                strokeWidth="1.8"
+              />
+
+              {/* Titik-titik Sulaman Benang Putih Gading */}
+              <circle cx="12" cy="14" r="1.2" fill="#fde68a" opacity="0.8" />
+              <circle cx="52" cy="14" r="1.2" fill="#fde68a" opacity="0.8" />
+              <circle cx="12" cy="50" r="1.2" fill="#fde68a" opacity="0.8" />
+              <circle cx="52" cy="50" r="1.2" fill="#fde68a" opacity="0.8" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#ntt-tenun-navbar-pattern)" />
+        </svg>
+
+        {/* Overlay Gradien Tipis agar Konten Header Tetap Tajam */}
+        <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/35 to-black/55" />
+      </div>
+
+      <div className="relative z-10 max-w-7xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center gap-2 shrink-0">
-          <img
-            src={logoNtt.src}
-            alt="NTTStorePi Logo"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-contain"
-          />
-          <span className="hidden sm:inline text-xl font-black tracking-tight text-amber-700">
+        <Link href="/" className="flex items-center gap-2 shrink-0 group">
+          <div className="p-0.5 rounded-xl bg-amber-300/90 shadow-md">
+            <img
+              src={logoNtt.src}
+              alt="NTTStorePi Logo"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] object-contain bg-white"
+            />
+          </div>
+          <span className="hidden sm:inline text-xl font-black tracking-tight text-yellow-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] group-hover:text-amber-200 transition">
             NTTStorePi
           </span>
         </Link>
@@ -284,7 +365,7 @@ export default function Navbar() {
         {/* Kolom Pencarian Produk & Toko */}
         <div ref={searchContainerRef} className="relative flex-1 max-w-md">
           <form onSubmit={handleSearchSubmit} className="relative flex items-center">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 pointer-events-none" />
+            <Search className="w-4 h-4 text-amber-700 absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -298,7 +379,7 @@ export default function Navbar() {
                 ensureSearchCatalogLoaded();
               }}
               placeholder={t('searchPlaceholder') || 'Cari produk atau toko...'}
-              className="w-full pl-9 pr-8 py-1.5 sm:py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-full focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition"
+              className="w-full pl-9 pr-8 py-1.5 sm:py-2 text-xs sm:text-sm bg-white/95 text-gray-900 placeholder:text-gray-500 border border-amber-300/80 rounded-full shadow-inner focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white transition"
             />
             {searchQuery && (
               <button
@@ -314,7 +395,7 @@ export default function Navbar() {
 
           {/* Dropdown Hasil Pencarian Instan (Toko & Produk) */}
           {showSearchDropdown && (
-            <div className="absolute left-0 right-0 mt-2 bg-white border border-gray-100 rounded-2xl shadow-2xl overflow-hidden z-50 max-h-[75vh] overflow-y-auto">
+            <div className="absolute left-0 right-0 mt-2 bg-white border border-amber-200 rounded-2xl shadow-2xl overflow-hidden z-50 max-h-[75vh] overflow-y-auto">
               {loadingSearchData ? (
                 <div className="p-4 flex items-center justify-center gap-2 text-xs text-gray-500">
                   <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
@@ -441,7 +522,7 @@ export default function Navbar() {
           {/* Tombol Explore Products */}
           <Link
             href="/products"
-            className="hidden lg:inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-gray-900 font-bold px-3 py-1.5 rounded-full text-xs transition shadow-sm"
+            className="hidden lg:inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-red-950 font-extrabold px-3 py-1.5 rounded-full text-xs transition shadow-md border border-amber-200"
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>{t('exploreProducts')}</span>
@@ -452,9 +533,9 @@ export default function Navbar() {
             <Link
               href="/account"
               title={`${t('connectedAs')}: @${piUser.username}`}
-              className="flex items-center gap-1.5 bg-purple-50 border border-purple-200 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold text-purple-700 hover:bg-purple-100 transition"
+              className="flex items-center gap-1.5 bg-amber-950/85 border border-amber-300/80 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold text-yellow-200 hover:bg-amber-900 transition shadow-sm"
             >
-              <UserCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+              <UserCheck className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
               <span className="max-w-[72px] sm:max-w-[110px] truncate">
                 @{piUser.username}
               </span>
@@ -464,12 +545,12 @@ export default function Navbar() {
               type="button"
               onClick={handleAuthenticate}
               disabled={authLoading}
-              className="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-500 text-white font-bold px-2.5 sm:px-3 py-1.5 rounded-full text-xs transition shadow-sm cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-red-950 font-extrabold px-2.5 sm:px-3 py-1.5 rounded-full text-xs transition shadow-md border border-amber-200 cursor-pointer disabled:opacity-50"
             >
               {isPiBrowser ? (
                 <Wallet className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
+                <ShieldCheck className="w-3.5 h-3.5 text-red-900 shrink-0" />
               )}
               <span className="truncate max-w-[90px] sm:max-w-none">
                 {authLoading
