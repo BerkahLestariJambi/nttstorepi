@@ -284,11 +284,18 @@ function CheckoutFormContent() {
 
   // Sinkronisasi pasca-pembayaran: hapus produk yang dibeli dari keranjang & kurangi stok UI
   const handlePaymentSuccess = async () => {
-    for (const item of checkoutItems) {
-      if (item.cart_item_id) {
-        removeFromCart(item.cart_item_id);
+    if (!isDirectBuy) {
+      for (const item of checkoutItems) {
+        try {
+          if (item.cart_item_id) {
+            await removeFromCart(item.cart_item_id);
+          } else {
+            await removeFromCart(item.product_id);
+          }
+        } catch (e) {
+          console.warn('Gagal hapus item cart:', e);
+        }
       }
-      removeFromCart(item.product_id);
     }
 
     await fetchCart();
