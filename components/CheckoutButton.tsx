@@ -8,7 +8,6 @@ import { useCart } from '@/context/CartContext';
 import { Loader2, CreditCard } from 'lucide-react';
 import Swal from 'sweetalert2';
 
-
 interface CheckoutButtonProps {
   checkoutData: CheckoutInput;
   onSuccess?: () => Promise<void> | void;
@@ -135,17 +134,29 @@ export default function CheckoutButton({ checkoutData, onSuccess }: CheckoutButt
       const orderData = res?.order || res?.data || res;
 
       const orderId = orderData?.id || orderData?.order_id || res?.order_id;
+      const checkoutGroupId =
+        res?.checkout_group_id || rawRes?.checkout_group_id || orderData?.checkout_group_id || null;
+      const ordersCount = Number(res?.orders_count || rawRes?.orders_count || 1);
       createdOrderId = orderId;
 
+      // Prioritaskan grand_total_pi (total gabungan seluruh toko + seluruh ongkir)
       const totalPi =
+        res?.grand_total_pi ||
+        rawRes?.grand_total_pi ||
+        res?.total_pi ||
+        rawRes?.total_pi ||
         orderData?.total_pi ||
         orderData?.total_amount_pi ||
-        res?.total_pi ||
         res?.total_amount_pi ||
+        (checkoutData as any)?.grand_total_pi ||
         checkoutData.shipping_fee_pi ||
         0;
 
-      const memo = res?.memo || `${t('paymentOrderMemo')} #${orderId || 'NTTStore'}`;
+      const memo =
+        res?.memo ||
+        (checkoutGroupId && ordersCount > 1
+          ? `${t('paymentOrderMemo')} #${checkoutGroupId} (${ordersCount} Toko)`
+          : `${t('paymentOrderMemo')} #${orderId || 'NTTStore'}`);
 
       if (!orderId) {
         throw new Error(res?.message || t('createOrderFailedError'));
@@ -153,7 +164,7 @@ export default function CheckoutButton({ checkoutData, onSuccess }: CheckoutButt
 
       // 2. Authenticate Pi Network SDK dengan Scope 'payments'
       try {
-        const scopes = ['username', 'payments','wallet_address'];
+        const scopes = ['username', 'payments', 'wallet_address'];
         const onIncompletePaymentFound = (payment: any) => {
           console.log('Incomplete payment found:', payment);
         };
@@ -166,7 +177,11 @@ export default function CheckoutButton({ checkoutData, onSuccess }: CheckoutButt
       const paymentData = {
         amount: Number(totalPi),
         memo: memo,
-        metadata: { orderId: orderId },
+        metadata: {
+          orderId: orderId,
+          checkoutGroupId: checkoutGroupId,
+          ordersCount: ordersCount,
+        },
       };
 
       const paymentCallbacks = {
